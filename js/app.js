@@ -626,7 +626,7 @@ function viewSewer() {
         </div>
         <div class="grid3">
           <label>Rim elev<input id="st${si}-rim" class="num" inputmode="decimal" data-st="${si}" data-f="rim" value="${esc(st.rim)}" placeholder="${Number.isFinite(pz) ? `${pz} (point)` : ''}"></label>
-          <label>Measure down to invert<input id="st${si}-sump" class="num" data-st="${si}" data-f="sump" value="${esc(st.sump)}"></label>
+          <label>Measure down to invert <span class="hint">required</span><input id="st${si}-sump" class="num" data-st="${si}" data-f="sump" value="${esc(st.sump)}"></label>
           <label>Notes<input id="st${si}-notes" data-st="${si}" data-f="notes" value="${esc(st.notes)}" placeholder="Condition, cover"></label>
         </div>
         <div class="scroll"><table class="entry">
@@ -1226,6 +1226,14 @@ $main.addEventListener('click', async (e) => {
     case 'add-st': {
       const x = sew();
       const last = x.structures[x.structures.length - 1];
+      // Every structure needs its measure down to invert before the next one is started
+      const missing = x.structures.findIndex((st) => !String(st.sump ?? '').trim() || !Number.isFinite(parseMeasure(st.sump, j.units)));
+      if (missing >= 0) {
+        const f = document.getElementById(`st${missing}-sump`);
+        f?.setAttribute('aria-invalid', 'true'); f?.scrollIntoView({ block: 'center' }); f?.focus();
+        toast(`Enter the measure down to invert for ${x.structures[missing].name || 'this structure'} first`);
+        break;
+      }
       const m = last && String(last.name).match(/^(.*?)(\d+)$/);
       const name = m ? `${m[1]}${+m[2] + 1}` : `MH-${x.structures.length + 1}`;
       const st = store.newStructure(name);
