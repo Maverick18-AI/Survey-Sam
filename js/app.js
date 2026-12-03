@@ -612,7 +612,7 @@ function viewSewer() {
       <div><div class="eyebrow">Sewer measure down</div>
         <input id="sw-name" data-sw="name" value="${esc(x.name)}" aria-label="Sheet name" style="font-family:var(--f-display);font-size:1.6rem;font-weight:700;background:transparent;border-color:transparent;padding-left:0">
       </div>
-      <div class="row">${seg('system', x.system, [['sanitary', 'Sanitary'], ['storm', 'Storm'], ['combined', 'Combined']])}</div>
+      <div class="row between">${seg('system', x.system, [['sanitary', 'Sanitary'], ['storm', 'Storm'], ['combined', 'Combined']])}<button class="ghost phone-only" data-act="jump-sheet">See live sheet ↓</button></div>
       <p class="hint" style="margin:0">Measure downs are from rim to invert in ${u}${j.units === 'ft' ? `. Type decimals (6.42) or feet and inches (6'5", 6-5-1/2)` : ''}. Leave the rim blank to use the elevation of a saved point with the same name.</p>
       <datalist id="st-names">${names.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
       ${x.structures.map((st, si) => {
@@ -671,6 +671,8 @@ function renderSewerResults() {
   const d = j.units === 'm' ? 3 : 2;
   el.innerHTML = `
   <div class="panel stack">
+    <div class="row between"><h3>Live sheet</h3><span class="small muted">Fills in as you type</span></div>
+    ${sewerSheetHTML(reduced, runs)}
     <h3>Pipe runs</h3>
     ${runs.length ? `<div class="scroll"><table>
       <thead><tr><th>Flow</th><th>Pipe</th><th class="n">Up inv</th><th class="n">Down inv</th><th class="n">Length</th><th class="n">Slope</th></tr></thead>
@@ -682,20 +684,64 @@ function renderSewerResults() {
         <td class="n">${Number.isFinite(r.slope) ? `<b>${(r.slope * 100).toFixed(2)}%</b>` : '—'}</td></tr>
         ${r.missing ? `<tr><td class="t small muted" colspan="6">${esc(r.missing)}</td></tr>` : !Number.isFinite(r.length) && Number.isFinite(r.fall) ? `<tr><td class="t small muted" colspan="6">Fall ${fx(r.fall, d)} ${u}. Enter a length, or save both structures as points, to get the slope.</td></tr>` : r.flat ? '<tr><td class="t small muted" colspan="6">Flat: both inverts are the same.</td></tr>' : ''}`).join('')}</tbody>
     </table></div>` : '<p class="muted" style="margin:0">Fill in "To structure" on a pipe to connect it to another structure. Slopes and flow direction show here.</p>'}
-    <h3>Structures</h3>
-    <div class="scroll"><table>
-      <thead><tr><th>Structure</th><th class="n">Rim</th><th class="n">Depth</th><th>Inverts</th></tr></thead>
-      <tbody>${reduced.map((r, si) => `<tr>
-        <td class="t"><b>${esc(r.name)}</b> <span class="small muted">${esc(x.structures[si].type)}</span></td>
-        <td class="n">${fx(r.rim, d)}</td><td class="n">${Number.isFinite(r.depth) ? fx(r.depth, d) : '—'}</td>
-        <td>${r.pipes.filter((p) => Number.isFinite(p.invert)).map((p) => `${p.dir ? esc(p.dir) + " " : ""}${fx(p.invert, d)}`).join(' · ') || '—'}</td></tr>`).join('')}</tbody>
-    </table></div>
     <div class="row no-print">
       <button data-act="sew-csv">${inFrame ? 'Get' : 'Download'} CSV</button>
     </div>
     <details class="no-print"><summary class="small"><b>Notes and report</b></summary>
       <div class="row" style="margin-top:8px"><button data-act="sew-report">Copy measure down sheet</button>${inFrame ? '' : '<button data-act="print">Print</button>'}</div>
     </details>
+  </div>`;
+  flashChanges(el);
+}
+
+// Highlight values on the live sheet that changed since the last keystroke
+let sheetPrev = new Map();
+let sheetFor = '';
+function flashChanges(root) {
+  const key = ui.sewId;
+  const now = new Map();
+  root.querySelectorAll('[data-k]').forEach((n) => now.set(n.dataset.k, n.textContent));
+  if (sheetFor === key) {
+    root.querySelectorAll('[data-k]').forEach((n) => { if (sheetPrev.get(n.dataset.k) !== n.textContent) n.classList.add('fresh'); });
+  }
+  sheetPrev = now; sheetFor = key;
+}
+
+function sewerSheetHTML(reduced, runs) {
+  const j = job(), x = sew(), u = unit(j);
+  const d = j.units === 'm' ? 3 : 2;
+  const v = (k, val) => (val == null || val === '' ? `<span class="blank" data-k="${k}"></span>` : `<span class="val" data-k="${k}">${esc(val)}</span>`);
+  const typeName = (k) => (STYPES.find(([c]) => c === k) || [k, k])[1];
+  const sysName = { sanitary: 'Sanitary', storm: 'Storm', combined: 'Combined' }[x.system] || x.system;
+  return `<div class="paper">
+    <div class="paper-head">
+      <div><b>Sewer measure down</b> · ${esc(sysName)}</div>
+      <div class="small">${esc(x.name)}${j.quick ? '' : ` · ${esc(j.name)}${j.client ? ' (' + esc(j.client) + ')' : ''}`} · ${new Date().toLocaleDateString()} · ${u}</div>
+    </div>
+    ${reduced.map((r, si) => {
+      const st = x.structures[si];
+      const pipes = r.pipes.filter((p) => has(p.md) || has(p.size) || has(p.material) || has(p.to) || has(p.dir));
+      return `<div class="paper-st">
+        <div class="paper-title">${v(`s${si}n`, r.name || '')} <span class="muted">${esc(typeName(st.type))}</span></div>
+        <div class="paper-grid">
+          <span>Rim elevation</span>${v(`s${si}rim`, Number.isFinite(r.rim) ? fx(r.rim, d) + (r.rimSource === 'point' ? ' (pt)' : '') : '')}
+          <span>Measure down to invert</span>${v(`s${si}md`, Number.isFinite(r.sumpMd) ? mdText(j, r.sumpMd) : '')}
+          <span>Invert elevation</span>${v(`s${si}ie`, Number.isFinite(r.sumpElev) ? fx(r.sumpElev, d) : '')}
+        </div>
+        ${pipes.length ? `<div class="scroll"><table class="paper-pipes"><thead><tr><th>Dir.</th><th>Pipe</th><th>Measure down</th><th>Invert elev.</th><th>To</th></tr></thead><tbody>
+          ${pipes.map((p) => `<tr>
+            <td>${v(`s${si}p${p.index}d`, p.dir || '')}</td>
+            <td>${v(`s${si}p${p.index}s`, [p.size ? p.size + '"' : '', p.material].filter(Boolean).join(' '))}</td>
+            <td>${v(`s${si}p${p.index}m`, Number.isFinite(p.mdValue) ? mdText(j, p.mdValue) : '')}</td>
+            <td>${v(`s${si}p${p.index}i`, Number.isFinite(p.invert) ? fx(p.invert, d) : '')}</td>
+            <td>${v(`s${si}p${p.index}t`, p.to || '')}</td></tr>`).join('')}
+        </tbody></table></div>` : '<div class="small muted">No pipes entered yet</div>'}
+        <div class="paper-notes"><span>Notes</span>${st.notes ? `<span class="val" data-k="s${si}no">${esc(st.notes)}</span>` : `<span class="blank wide" data-k="s${si}no"></span>`}</div>
+      </div>`;
+    }).join('')}
+    ${runs.length ? `<div class="paper-st"><div class="paper-title">Pipe runs</div>
+      ${runs.map((r, i) => `<div class="small" style="margin:2px 0">${esc(r.from)} ${Number.isFinite(r.fall) && !r.flat ? '→' : '–'} ${esc(r.to)} &nbsp; Up ${v(`r${i}u`, Number.isFinite(r.upInv) ? fx(r.upInv, d) : '')} Down ${v(`r${i}d`, Number.isFinite(r.downInv) ? fx(r.downInv, d) : '')} Slope ${v(`r${i}s`, Number.isFinite(r.slope) ? (r.slope * 100).toFixed(2) + '%' : '')}</div>`).join('')}
+    </div>` : ''}
   </div>`;
 }
 
@@ -1262,6 +1308,7 @@ $main.addEventListener('click', async (e) => {
     case 'ask-del-sew':
       btn.outerHTML = `<span class="row"><span class="small">Delete "${esc(sew().name)}"?</span><button class="primary" data-act="del-sew">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
     case 'del-sew': j.sewers = j.sewers.filter((x) => x.id !== ui.sewId); ui.sewId = null; persist(true); go('job'); break;
+    case 'jump-sheet': document.getElementById('results')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
     case 'sew-report': copyText(sewerReportText(), 'Sheet copied'); break;
     case 'sew-csv': {
       const { reduced } = reduceSewer();
