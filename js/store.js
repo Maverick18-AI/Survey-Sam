@@ -1,0 +1,144 @@
+// Saves jobs in this browser. Every read and write is guarded, because
+// storage can be blocked (private windows, embedded previews).
+
+const KEY = 'surveybuddy.v1';
+let memory = null; // fallback when storage is unavailable
+let storageWorks = true;
+
+export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+function blank() {
+  return { version: 1, jobs: [], ui: {} };
+}
+
+export function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (data && Array.isArray(data.jobs)) { memory = data; return data; }
+    }
+  } catch { storageWorks = false; }
+  if (!memory) memory = blank();
+  return memory;
+}
+
+export function save(data) {
+  memory = data;
+  try { localStorage.setItem(KEY, JSON.stringify(data)); storageWorks = true; }
+  catch { storageWorks = false; }
+  return storageWorks;
+}
+
+export const canPersist = () => storageWorks;
+
+export function newJob(name = 'New job') {
+  return {
+    id: uid(),
+    name,
+    client: '',
+    created: new Date().toISOString(),
+    units: 'ft',          // 'ft' or 'm'
+    dirMode: 'bearing',   // 'bearing' or 'azimuth'
+    secDecimals: 0,       // seconds shown on angles
+    coordDecimals: 3,
+    points: [],           // { name, n, e, z, desc }
+    traverses: [],
+    levels: [],
+    example: false,
+  };
+}
+
+export function newTraverse(name = 'Traverse 1') {
+  return {
+    id: uid(),
+    name,
+    kind: 'loop',
+    method: 'interior',
+    turn: 'cw',
+    adjust: 'compass',
+    startName: '1', startN: '', startE: '',
+    firstDir: '', bsDir: '',
+    endName: '', endN: '', endE: '',
+    closeAngle: '', closeDir: '',
+    rows: [
+      { to: '2', angle: '', dir: '', dist: '' },
+      { to: '3', angle: '', dir: '', dist: '' },
+      { to: '4', angle: '', dir: '', dist: '' },
+    ],
+  };
+}
+
+export function newLevel(name = 'Level run 1') {
+  return {
+    id: uid(),
+    name,
+    kind: 'loop',
+    startElev: '', endElev: '',
+    length: '', order: 'third', customK: '',
+    adjust: 'setups',
+    rows: [
+      { sta: 'BM', bs: '', fs: '', is: '', desc: '' },
+      { sta: 'TP1', bs: '', fs: '', is: '', desc: '' },
+      { sta: 'BM', bs: '', fs: '', is: '', desc: '' },
+    ],
+  };
+}
+
+/** An example job so the app opens showing what it does. Clearly named as an example. */
+export function exampleJob() {
+  const job = newJob('Example: Lot 14 boundary');
+  job.client = 'Sample data';
+  job.example = true;
+  const t = newTraverse('Boundary loop');
+  Object.assign(t, {
+    kind: 'loop', method: 'interior', turn: 'cw',
+    startName: '1', startN: '5000.000', startE: '5000.000',
+    firstDir: 'N12.1453E',
+    rows: [
+      { to: '2', angle: '100.5815', dir: '', dist: '421.953' },
+      { to: '3', angle: '100.1948', dir: '', dist: '431.390' },
+      { to: '4', angle: '116.2623', dir: '', dist: '323.904' },
+      { to: '5', angle: '98.5046', dir: '', dist: '423.056' },
+      { to: '1', angle: '123.2456', dir: '', dist: '328.357' },
+    ],
+  });
+  job.traverses.push(t);
+  const l = newLevel('Sewer rim run');
+  Object.assign(l, {
+    kind: 'loop', startElev: '102.450', length: '1350', order: 'third',
+    rows: [
+      { sta: 'BM 1 (IP)', bs: '4.512', fs: '', is: '', desc: 'Iron pipe, top' },
+      { sta: 'TP1', bs: '3.887', fs: '2.210', is: '', desc: '' },
+      { sta: 'MH-7 RIM', bs: '', fs: '', is: '1.950', desc: 'Sanitary MH rim' },
+      { sta: 'MH-8 RIM', bs: '', fs: '', is: '2.645', desc: 'Sanitary MH rim' },
+      { sta: 'TP2', bs: '1.236', fs: '5.104', is: '', desc: '' },
+      { sta: 'BM 1 (IP)', bs: '', fs: '2.326', is: '', desc: 'Close' },
+    ],
+  });
+  job.levels.push(l);
+  job.points.push(
+    { name: '1', n: 5000, e: 5000, z: 102.45, desc: 'IRON PIPE FND' },
+    { name: '100', n: 5250.25, e: 4880.1, z: 104.12, desc: 'CTRL MAG NAIL' },
+  );
+  return job;
+}
+
+export function exportJSON(data) {
+  return JSON.stringify({ app: 'Survey Buddy', exported: new Date().toISOString(), ...data }, null, 2);
+}
+
+/** Merge jobs from a backup file. Jobs with the same id are replaced. */
+export function importJSON(data, text) {
+  const parsed = JSON.parse(text);
+  const jobs = Array.isArray(parsed) ? parsed : parsed.jobs;
+  if (!Array.isArray(jobs)) throw new Error('That file has no jobs in it.');
+  let added = 0;
+  for (const j of jobs) {
+    if (!j || !j.id || !j.name) continue;
+    const i = data.jobs.findIndex((x) => x.id === j.id);
+    if (i >= 0) data.jobs[i] = j; else data.jobs.push(j);
+    added++;
+  }
+  return added;
+}

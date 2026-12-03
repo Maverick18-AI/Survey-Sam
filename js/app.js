@@ -1,0 +1,919 @@
+import * as store from './store.js';
+import { computeTraverse, TraverseError, pointsToCSV, parsePNEZD } from './traverse.js';
+import {
+  parseAngle, parseDirection, formatDMS, formatDirection, formatSeconds, toDDMMSS, formatBearing, norm360,
+} from './angles.js';
+import { computeLevel, LevelError, ORDERS } from './level.js';
+import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist } from './cogo.js';
+
+// ---------- state ----------
+const data = store.load();
+if (!data.jobs.length) { data.jobs.push(store.exampleJob()); store.save(data); }
+const ui = data.ui || (data.ui = {});
+const inFrame = (() => { try { return window.self !== window.top; } catch { return true; } })();
+const $main = document.getElementById('main');
+const $crumbs = document.getElementById('crumbs');
+
+const job = () => data.jobs.find((j) => j.id === ui.jobId);
+const trav = () => job()?.traverses.find((t) => t.id === ui.travId);
+const lev = () => job()?.levels?.find((l) => l.id === ui.levId);
+// Jobs saved before level runs existed
+data.jobs.forEach((j) => { if (!Array.isArray(j.levels)) j.levels = []; });
+
+let saveTimer = null;
+function persist(now = false) {
+  clearTimeout(saveTimer);
+  if (now) store.save(data); else saveTimer = setTimeout(() => store.save(data), 250);
+}
+
+// ---------- helpers ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fx = (v, d = 3) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+const fxs = (v, d = 3) => (Number.isFinite(v) ? (v >= 0 ? '+' : '') + v.toFixed(d) : '—');
+const unit = (j) => (j.units === 'm' ? 'm' : 'ft');
+const dirLabel = (j) => (j.dirMode === 'azimuth' ? 'Azimuth' : 'Bearing');
+const dirHint = (j) => (j.dirMode === 'azimuth' ? 'e.g. 212.1530' : 'e.g. N45.3015E');
+const fmtDir = (j, az) => formatDirection(az, j.dirMode, j.secDecimals);
+const num = (v) => (v === '' || v == null ? NaN : Number(String(v).replace(/,/g, '')));
+
+function areaText(j, a) {
+  if (!Number.isFinite(a)) return '—';
+  if (j.units === 'm') return `${a.toFixed(1)} m² · ${(a / 10000).toFixed(4)} ha`;
+  return `${a.toFixed(0)} sq ft · ${(a / 43560).toFixed(4)} ac`;
+}
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2200);
+}
+
+async function copyText(text, label = 'Copied') {
+  try { await navigator.clipboard.writeText(text); toast(label); }
+  catch { showText('Copy this text', text); }
+}
+
+/** Give the viewer a file: a real download when possible, otherwise text they can copy. */
+function offerFile(name, text, mime = 'text/plain') {
+  if (!inFrame) {
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: mime }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: name });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      toast(`Saved ${name}`);
+      return;
+    } catch { /* fall through */ }
+  }
+  showText(name, text);
+}
+
+function showText(title, text) {
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30;display:flex;align-items:center;justify-content:center;padding:16px';
+  wrap.innerHTML = `<div class="panel stack" style="width:min(640px,100%);max-height:90vh;overflow:auto">
+    <div class="row between"><h3>${esc(title)}</h3><button class="ghost icon-btn" data-x aria-label="Close">✕</button></div>
+    <p class="small muted" style="margin:0">Select all and copy, then paste it into a file or email.</p>
+    <textarea id="share-text" readonly style="min-height:240px">${esc(text)}</textarea>
+    <div class="row"><button class="primary" data-copy>Copy</button><button data-x>Close</button></div></div>`;
+  document.body.appendChild(wrap);
+  const ta = wrap.querySelector('textarea');
+  ta.focus(); ta.select();
+  wrap.addEventListener('click', async (e) => {
+    if (e.target === wrap || e.target.closest('[data-x]')) wrap.remove();
+    if (e.target.closest('[data-copy]')) {
+      try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { ta.select(); }
+    }
+  });
+}
+
+function seg(name, value, options) {
+  return `<div class="seg" role="group">${options.map(([v, label]) =>
+    `<button type="button" data-seg="${name}" data-val="${v}" aria-pressed="${v === value}">${esc(label)}</button>`).join('')}</div>`;
+}
+
+const icons = {
+  logo: `<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 L27 27 H5 Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><circle cx="16" cy="18" r="3.2" fill="var(--accent)"/><path d="M16 3v12" stroke="currentColor" stroke-width="2"/></svg>`,
+  trav: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M4 22 L9 6 L22 5 L25 19 Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="4" cy="22" r="2.5" fill="currentColor"/><circle cx="9" cy="6" r="2.5" fill="currentColor"/><circle cx="22" cy="5" r="2.5" fill="currentColor"/><circle cx="25" cy="19" r="2.5" fill="currentColor"/></svg>`,
+  cogo: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M5 23 L23 5" stroke="currentColor" stroke-width="2"/><path d="M5 23 H23" stroke="currentColor" stroke-width="2"/><path d="M13 23 A8 8 0 0 0 10.7 17.3" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
+  pts: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3v22M3 14h22" stroke="currentColor" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
+  soon: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="5" y="4" width="18" height="21" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 10h10M9 15h10M9 20h6" stroke="currentColor" stroke-width="2"/></svg>`,
+};
+document.getElementById('logo').innerHTML = icons.logo;
+
+// ---------- routing ----------
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'cogo', 'points'];
+function go(view) {
+  ui.view = view; persist();
+  if (location.hash.slice(1) !== view) location.hash = view;
+  else render();
+}
+window.addEventListener('hashchange', () => { ui.view = location.hash.slice(1); render(); });
+
+function render() {
+  let v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (ui.view || 'jobs');
+  if (v !== 'jobs' && !job()) v = 'jobs';
+  if (v === 'traverse' && !trav()) v = job() ? 'job' : 'jobs';
+  if (v === 'level' && !lev()) v = job() ? 'job' : 'jobs';
+  ui.view = v;
+  const j = job();
+  const crumbs = [];
+  if (v !== 'jobs') crumbs.push(`<a href="#jobs">Jobs</a>`);
+  if (j && v !== 'jobs' && v !== 'job') crumbs.push(`<span>/</span><a href="#job">${esc(j.name)}</a>`);
+  $crumbs.innerHTML = crumbs.join('');
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, cogo: viewCogo, points: viewPoints })[v]();
+  document.title = v === 'jobs' ? 'Survey Buddy' : `${j?.name || ''} · Survey Buddy`;
+}
+
+// ---------- jobs ----------
+function viewJobs() {
+  const storageNote = store.canPersist() ? '' :
+    `<div class="notice">This browser is not letting the app save. Your work stays only until you close the page, so use Back up all jobs before you leave.</div>`;
+  $main.innerHTML = `
+  <div class="stack">
+    <div class="row between">
+      <div><div class="eyebrow">Survey Buddy</div><h1>Jobs</h1></div>
+      <button class="primary" data-act="new-job">+ New job</button>
+    </div>
+    ${storageNote}
+    <div class="cards">
+      ${data.jobs.map((j) => `
+        <button class="card" data-act="open-job" data-id="${j.id}">
+          <span class="row between"><span class="title">${esc(j.name)}</span>${j.example ? '<span class="tag">Example</span>' : ''}</span>
+          <span class="small muted">${esc(j.client || 'No client')} · ${new Date(j.created).toLocaleDateString()}</span>
+          <span class="small muted">${j.traverses.length} traverse${j.traverses.length === 1 ? '' : 's'} · ${j.points.length} point${j.points.length === 1 ? '' : 's'} · ${unit(j)} · ${j.dirMode === 'azimuth' ? 'azimuths' : 'bearings'}</span>
+        </button>`).join('') || '<p class="muted">No jobs yet. Start one with New job.</p>'}
+    </div>
+    <div class="panel stack">
+      <h3>Back up and restore</h3>
+      <p class="small muted" style="margin:0">Jobs are saved in this browser on this device. Back them up to keep a copy or move them to another phone or computer.</p>
+      <div class="row">
+        <button data-act="backup">Back up all jobs</button>
+        <label class="btn" style="flex-direction:row;color:var(--ink);font-size:1rem">Restore from a backup file<input id="restore-file" type="file" accept=".json,application/json" hidden></label>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ---------- job ----------
+function viewJob() {
+  const j = job();
+  $main.innerHTML = `
+  <div class="stack">
+    <div><div class="eyebrow">Job ${j.example ? '· <span class="tag">Example</span>' : ''}</div><h1>${esc(j.name)}</h1></div>
+    <div class="panel stack">
+      <h3>Job settings</h3>
+      <div class="grid2">
+        <label>Job name<input id="job-name" data-job="name" value="${esc(j.name)}"></label>
+        <label>Client or project number<input id="job-client" data-job="client" value="${esc(j.client)}"></label>
+      </div>
+      <div class="row" style="gap:20px">
+        <div class="stack" style="gap:4px"><span class="eyebrow">Distance units</span>${seg('units', j.units, [['ft', 'Feet'], ['m', 'Meters']])}</div>
+        <div class="stack" style="gap:4px"><span class="eyebrow">Directions</span>${seg('dirMode', j.dirMode, [['bearing', 'Bearings'], ['azimuth', 'Azimuths']])}</div>
+        <label style="width:150px">Seconds shown<select id="job-sec" data-job="secDecimals">${[0, 1, 2].map((d) => `<option value="${d}" ${j.secDecimals === d ? 'selected' : ''}>${d === 0 ? 'Whole (15")' : d === 1 ? 'Tenths (15.2")' : 'Hundredths'}</option>`).join('')}</select></label>
+        <label style="width:150px">Coordinate decimals<select id="job-cd" data-job="coordDecimals">${[2, 3, 4].map((d) => `<option value="${d}" ${j.coordDecimals === d ? 'selected' : ''}>${d} places</option>`).join('')}</select></label>
+      </div>
+      <p class="hint" style="margin:0">You can always type either form. A direction starting with N or S is read as a bearing, and a plain number as an azimuth.</p>
+    </div>
+
+    <div class="stack">
+      <div class="row between"><h2>Traverses</h2><button class="primary" data-act="new-trav">+ New traverse</button></div>
+      <div class="cards">
+        ${j.traverses.map((t) => {
+          let sub = 'Not computed yet';
+          try { const r = computeTraverse(t); sub = `Precision ${precisionText(r.precision)} · ${r.courses.length} courses`; } catch {}
+          return `<button class="card" data-act="open-trav" data-id="${t.id}">
+            <span class="title">${esc(t.name)}</span>
+            <span class="small muted">${t.kind === 'loop' ? 'Closed loop' : 'Connecting'} · ${methodName(t.method)}</span>
+            <span class="small muted">${sub}</span></button>`;
+        }).join('') || '<p class="muted">No traverses yet.</p>'}
+      </div>
+    </div>
+
+    <div class="stack">
+      <div class="row between"><h2>Level runs</h2><button class="primary" data-act="new-lev">+ New level run</button></div>
+      <div class="cards">
+        ${j.levels.map((l) => {
+          let sub = 'Not computed yet';
+          try { const r = computeLevel({ ...l, units: j.units }); sub = Number.isFinite(r.misclosure) ? `Misclosure ${fxs(r.misclosure, 3)} ${unit(j)}${r.pass == null ? '' : r.pass ? ' · within allowable' : ' · over allowable'}` : `${r.rows.length} readings`; } catch {}
+          return `<button class="card" data-act="open-lev" data-id="${l.id}">
+            <span class="title">${esc(l.name)}</span>
+            <span class="small muted">${l.kind === 'loop' ? 'Closed loop' : 'Benchmark to benchmark'} · ${(ORDERS[l.order] || ORDERS.third).label}</span>
+            <span class="small muted">${sub}</span></button>`;
+        }).join('') || '<p class="muted">No level runs yet.</p>'}
+      </div>
+    </div>
+
+    <div class="stack">
+      <h2>Tools</h2>
+      <div class="tools">
+        <button class="card tool" data-act="nav" data-view="cogo">${icons.cogo}<span><span class="title">COGO calculators</span><br><span class="small muted">Inverse, point by direction and distance, intersections, angle converter</span></span></button>
+        <button class="card tool" data-act="nav" data-view="points">${icons.pts}<span><span class="title">Points</span><br><span class="small muted">${j.points.length} saved. Import or export PNEZD CSV.</span></span></button>
+        ${['Sewer measure down sheet', 'Field notes', 'Control ties', 'Site photos'].map((n) =>
+          `<div class="card tool soon" aria-disabled="true">${icons.soon}<span><span class="title">${n}</span><br><span class="small muted">Coming next</span></span></div>`).join('')}
+      </div>
+    </div>
+
+    <div class="panel row between">
+      <span class="small muted">Delete this job and everything in it from this device.</span>
+      <span id="del-job"><button class="danger" data-act="ask-del-job">Delete job</button></span>
+    </div>
+  </div>`;
+}
+
+const methodName = (m) => ({ interior: 'Interior angles', anglesRight: 'Angles right', directions: 'Bearings / azimuths' }[m] || m);
+const precisionText = (p) => (Number.isFinite(p) ? `1:${Math.round(p).toLocaleString()}` : 'Perfect closure');
+function precisionClass(p) {
+  if (!Number.isFinite(p) || p >= 10000) return ['good', 'Good'];
+  if (p >= 5000) return ['warn', 'Fair'];
+  return ['bad', 'Poor'];
+}
+
+// ---------- traverse ----------
+function viewTraverse() {
+  const j = job(), t = trav();
+  const angleCol = t.method !== 'directions';
+  const isLoop = t.kind === 'loop';
+  const names = [t.startName || '1', ...t.rows.map((r) => r.to)];
+  const angleHead = t.method === 'interior' ? 'Interior angle' : 'Angle right';
+
+  $main.innerHTML = `
+  <div class="split">
+    <div class="stack">
+      <div class="row between">
+        <div style="min-width:0;flex:1"><div class="eyebrow">Traverse</div>
+          <input id="t-name" data-t="name" value="${esc(t.name)}" aria-label="Traverse name" style="font-family:var(--f-display);font-size:1.6rem;font-weight:700;background:transparent;border-color:transparent;padding-left:0">
+        </div>
+      </div>
+
+      <div class="panel stack">
+        <h3>Setup</h3>
+        <div class="row">${seg('kind', t.kind, [['loop', 'Closed loop'], ['connecting', 'Connecting']])}</div>
+        <div class="row">${seg('method', t.method, [...(isLoop ? [['interior', 'Interior angles']] : []), ['anglesRight', 'Angles right'], ['directions', `${dirLabel(j)}s`]])}</div>
+        ${t.method === 'interior' ? `<div class="row"><span class="small muted">Direction of travel around the figure</span>${seg('turn', t.turn, [['cw', 'Clockwise'], ['ccw', 'Counterclockwise']])}</div>` : ''}
+
+        <div class="grid3">
+          <label>Start point<input id="t-sname" data-t="startName" value="${esc(t.startName)}"></label>
+          <label>Northing<input id="t-sn" class="num" inputmode="decimal" data-t="startN" value="${esc(t.startN)}"></label>
+          <label>Easting<input id="t-se" class="num" inputmode="decimal" data-t="startE" value="${esc(t.startE)}"></label>
+        </div>
+        ${t.method === 'interior' ? `<label>${dirLabel(j)} of first course (${esc(names[0])} to ${esc(names[1] || '2')})<input id="t-first" class="num" data-t="firstDir" value="${esc(t.firstDir)}" placeholder="${dirHint(j)}" autocapitalize="characters"></label>` : ''}
+        ${t.method === 'anglesRight' ? `<label>${dirLabel(j)} from start to backsight<input id="t-bs" class="num" data-t="bsDir" value="${esc(t.bsDir)}" placeholder="${dirHint(j)}" autocapitalize="characters"></label>` : ''}
+        ${!isLoop ? `<div class="grid3">
+          <label>Closing point<input id="t-ename" data-t="endName" value="${esc(t.endName)}" placeholder="Known point"></label>
+          <label>Northing<input id="t-en" class="num" inputmode="decimal" data-t="endN" value="${esc(t.endN)}"></label>
+          <label>Easting<input id="t-ee" class="num" inputmode="decimal" data-t="endE" value="${esc(t.endE)}"></label>
+        </div>` : ''}
+        ${t.method === 'anglesRight' && isLoop ? `<label>Closing angle at start, from last station to backsight <span class="hint">Optional. Gives the angular check.</span><input id="t-ca" class="num" inputmode="decimal" data-t="closeAngle" value="${esc(t.closeAngle)}" placeholder="e.g. 87.1520"></label>` : ''}
+        ${t.method === 'anglesRight' && !isLoop ? `<div class="grid2">
+          <label>Closing angle at end point <span class="hint">Optional</span><input id="t-ca" class="num" inputmode="decimal" data-t="closeAngle" value="${esc(t.closeAngle)}" placeholder="e.g. 87.1520"></label>
+          <label>Known ${dirLabel(j).toLowerCase()} to closing foresight<input id="t-cd" class="num" data-t="closeDir" value="${esc(t.closeDir)}" placeholder="${dirHint(j)}" autocapitalize="characters"></label>
+        </div>` : ''}
+        <p class="hint" style="margin:0">Type angles as 45.3015 for 45°30'15", or with spaces: 45 30 15. Bearings like N45.3015E.</p>
+      </div>
+
+      <div class="panel stack">
+        <div class="row between"><h3>Courses</h3><span class="small muted">Distances in ${unit(j)}, horizontal</span></div>
+        <div class="scroll">
+          <table class="entry">
+            <thead><tr><th>#</th><th>From</th><th>To</th>${angleCol ? `<th>${angleHead} at From</th>` : `<th>${dirLabel(j)}</th>`}<th>Distance</th><th></th></tr></thead>
+            <tbody>
+              ${t.rows.map((r, i) => {
+                const lastLoop = isLoop && i === t.rows.length - 1;
+                return `<tr>
+                  <td class="idx">${i + 1}</td>
+                  <td class="t muted">${esc(names[i])}</td>
+                  <td><input id="r${i}-to" class="w-name" data-row="${i}" data-f="to" value="${esc(lastLoop ? t.startName : r.to)}" ${lastLoop ? 'readonly title="A loop closes on the start point"' : ''}></td>
+                  ${angleCol
+                    ? `<td><input id="r${i}-a" class="w-ang" inputmode="decimal" data-row="${i}" data-f="angle" value="${esc(r.angle)}" placeholder="${i === 0 && t.method === 'interior' ? 'check only' : 'DDD.MMSS'}"></td>`
+                    : `<td><input id="r${i}-d" class="w-ang" data-row="${i}" data-f="dir" value="${esc(r.dir)}" placeholder="${dirHint(j)}" autocapitalize="characters"></td>`}
+                  <td><input id="r${i}-dist" class="w-dist" inputmode="decimal" data-row="${i}" data-f="dist" value="${esc(r.dist)}"></td>
+                  <td><button class="ghost icon-btn" data-act="del-row" data-i="${i}" aria-label="Remove course ${i + 1}">✕</button></td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="row">
+          <button data-act="add-row">+ Add course</button>
+          <span class="spacer"></span>
+          <span class="small muted">Adjustment</span>${seg('adjust', t.adjust, [['compass', 'Compass rule'], ['none', 'None']])}
+        </div>
+        ${t.method === 'interior' ? `<p class="hint" style="margin:0">Course 1's angle is the interior angle at ${esc(names[0])}. It is only used to check the angle sum.</p>` : ''}
+      </div>
+      <div class="row no-print">
+        <button class="danger ghost" data-act="ask-del-trav" id="del-trav">Delete traverse</button>
+      </div>
+    </div>
+    <div class="sticky" id="results"></div>
+  </div>`;
+  renderResults();
+}
+
+let lastResult = null;
+function renderResults() {
+  const j = job(), t = trav();
+  const el = document.getElementById('results');
+  if (!el) return;
+  let r;
+  try { r = computeTraverse(t); }
+  catch (e) {
+    lastResult = null;
+    el.innerHTML = `<div class="panel stack"><h3>Results</h3><div class="notice">${esc(e instanceof TraverseError ? e.message : 'Something in the input could not be read. Check the highlighted fields.')}</div></div>`;
+    flagInvalid();
+    return;
+  }
+  lastResult = r;
+  flagInvalid();
+  const cd = j.coordDecimals ?? 3;
+  const [pc, pl] = precisionClass(r.precision);
+  const ang = r.angular;
+  el.innerHTML = `
+  <div class="panel stack" id="report">
+    <div class="row between"><h3>Results</h3><span class="small muted">${r.adjusted ? 'Compass rule adjustment' : 'Unadjusted'}</span></div>
+    <div class="metrics">
+      <div class="metric hero">
+        <div><div class="k">Precision</div><div class="v">${precisionText(r.precision)}</div></div>
+        <span class="pill ${pc}">${pl}</span>
+      </div>
+      <div class="metric"><div class="k">Angular misclosure</div>
+        <div class="v">${ang ? formatSeconds(ang.misclosure) : 'No check'}</div>
+        <div class="s">${ang ? `${formatSeconds(ang.perAngle)} to each of ${ang.count} angles` : t.method === 'directions' ? 'Directions entered directly' : 'Add a closing angle to check'}</div></div>
+      <div class="metric"><div class="k">Linear misclosure</div>
+        <div class="v">${fx(r.linear, cd)} ${unit(j)}</div>
+        <div class="s">N ${fxs(r.errN, cd)} · E ${fxs(r.errE, cd)}</div></div>
+      <div class="metric"><div class="k">Total length</div><div class="v">${fx(r.perimeter, cd)} ${unit(j)}</div>
+        <div class="s">${r.courses.length} courses</div></div>
+      <div class="metric"><div class="k">${r.area != null ? 'Area' : 'Error direction'}</div>
+        <div class="v" style="font-size:1rem">${r.area != null ? areaText(j, r.area) : (Number.isFinite(r.errorDir) ? fmtDir(j, r.errorDir) : '—')}</div></div>
+    </div>
+    ${ang && ang.measuredSum != null ? `<p class="small muted" style="margin:0">Angle sum ${formatDMS(ang.measuredSum, 1)}, should be ${ang.expectedSum}°00'00" for ${ang.count} sides.</p>` : ''}
+    <p class="hint" style="margin:0">Good is 1:10,000 or better and Fair is 1:5,000 or better. Check the standard your state or client requires.</p>
+    ${sketch(r)}
+    <h3>Adjusted courses</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>From</th><th>To</th>${r.method !== 'directions' ? '<th>Bal. angle</th>' : ''}<th>${dirLabel(j)}</th><th class="n">Distance</th><th class="n">Latitude</th><th class="n">Departure</th><th class="n">Corr. lat</th><th class="n">Corr. dep</th><th>Adj. ${dirLabel(j).toLowerCase()}</th><th class="n">Adj. dist</th></tr></thead>
+      <tbody>${r.courses.map((c) => `<tr>
+        <td class="t">${esc(c.from)}</td><td class="t">${esc(c.to)}</td>
+        ${r.method !== 'directions' ? `<td>${formatDMS(c.angle, j.secDecimals)}</td>` : ''}
+        <td>${fmtDir(j, c.az)}</td><td class="n">${fx(c.dist, cd)}</td>
+        <td class="n">${fx(c.lat, cd)}</td><td class="n">${fx(c.dep, cd)}</td>
+        <td class="n">${fxs(c.corrLat, cd)}</td><td class="n">${fxs(c.corrDep, cd)}</td>
+        <td>${fmtDir(j, c.adjAz)}</td><td class="n">${fx(c.adjDist, cd)}</td></tr>`).join('')}
+        <tr><td class="t" colspan="${r.method !== 'directions' ? 4 : 3}"><b>Sum</b></td><td class="n">${fx(r.perimeter, cd)}</td><td class="n">${fx(r.sumLat, cd)}</td><td class="n">${fx(r.sumDep, cd)}</td><td class="n">${fxs(-r.errN, cd)}</td><td class="n">${fxs(-r.errE, cd)}</td><td></td><td></td></tr>
+      </tbody></table></div>
+    <h3>Adjusted coordinates</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>Point</th><th class="n">Northing</th><th class="n">Easting</th></tr></thead>
+      <tbody>${r.points.map((p) => `<tr><td class="t">${esc(p.name)}</td><td class="n">${fx(p.n, cd)}</td><td class="n">${fx(p.e, cd)}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <div class="row no-print">
+      <button class="primary" data-act="save-pts">Save points to job</button>
+      <button data-act="csv">${inFrame ? 'Get' : 'Download'} CSV</button>
+      <button data-act="copy-report">Copy report</button>
+      ${inFrame ? '' : '<button data-act="print">Print</button>'}
+    </div>
+  </div>`;
+}
+
+function flagInvalid() {
+  const t = trav();
+  document.querySelectorAll('[data-row]').forEach((inp) => {
+    const v = inp.value.trim();
+    let bad = false;
+    if (v) {
+      const f = inp.dataset.f;
+      if (f === 'angle') bad = !Number.isFinite(parseAngle(v));
+      if (f === 'dir') bad = !Number.isFinite(parseDirection(v));
+      if (f === 'dist') bad = !(num(v) > 0);
+    }
+    inp.setAttribute('aria-invalid', bad);
+  });
+  for (const k of ['firstDir', 'bsDir', 'closeDir']) {
+    const inp = document.querySelector(`[data-t="${k}"]`);
+    if (inp) inp.setAttribute('aria-invalid', !!inp.value.trim() && !Number.isFinite(parseDirection(inp.value)));
+  }
+  for (const k of ['startN', 'startE', 'endN', 'endE']) {
+    const inp = document.querySelector(`[data-t="${k}"]`);
+    if (inp) inp.setAttribute('aria-invalid', !!inp.value.trim() && !Number.isFinite(num(inp.value)));
+  }
+  const ca = document.querySelector('[data-t="closeAngle"]');
+  if (ca) ca.setAttribute('aria-invalid', !!ca.value.trim() && !Number.isFinite(parseAngle(ca.value)));
+  return t;
+}
+
+/** Plan sketch of the adjusted traverse, north up. */
+function sketch(r) {
+  const pts = [...r.points];
+  if (r.kind === 'loop') pts.push(pts[0]);
+  const ns = pts.map((p) => p.n), es = pts.map((p) => p.e);
+  const minN = Math.min(...ns), maxN = Math.max(...ns), minE = Math.min(...es), maxE = Math.max(...es);
+  const W = 600, H = 300, pad = 34;
+  const s = Math.min((W - 2 * pad) / Math.max(maxE - minE, 1e-6), (H - 2 * pad) / Math.max(maxN - minN, 1e-6));
+  const ox = (W - s * (maxE - minE)) / 2, oy = (H - s * (maxN - minN)) / 2;
+  const X = (e) => ox + (e - minE) * s, Y = (n) => H - oy - (n - minN) * s;
+  const path = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.e).toFixed(1)},${Y(p.n).toFixed(1)}`).join(' ');
+  return `<svg class="sketch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sketch of the adjusted traverse">
+    <path d="${path}" fill="${r.kind === 'loop' ? 'var(--accent-soft)' : 'none'}" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
+    ${r.points.map((p) => `<g><circle cx="${X(p.e).toFixed(1)}" cy="${Y(p.n).toFixed(1)}" r="5" fill="var(--ink)"/><text x="${(X(p.e) + 8).toFixed(1)}" y="${(Y(p.n) - 8).toFixed(1)}" font-family="var(--f-data)" font-size="14" fill="var(--ink)">${esc(p.name)}</text></g>`).join('')}
+    <g transform="translate(${W - 24},26)"><path d="M0,-14 L6,6 L0,2 L-6,6 Z" fill="var(--muted)"/><text y="20" text-anchor="middle" font-size="12" font-weight="700" fill="var(--muted)" font-family="var(--f-body)">N</text></g>
+  </svg>`;
+}
+
+function reportText() {
+  const j = job(), t = trav(), r = lastResult;
+  if (!r) return '';
+  const cd = j.coordDecimals ?? 3;
+  const L = [];
+  L.push(`TRAVERSE REPORT - ${t.name}`);
+  L.push(`Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}`);
+  L.push(`Date: ${new Date().toLocaleString()}`);
+  L.push(`Type: ${t.kind === 'loop' ? 'Closed loop' : 'Connecting'}, ${methodName(t.method)}, ${r.adjusted ? 'compass rule adjustment' : 'unadjusted'}`);
+  L.push(`Units: ${unit(j)}`);
+  L.push('');
+  if (r.angular) L.push(`Angular misclosure: ${formatSeconds(r.angular.misclosure)}  (${formatSeconds(r.angular.perAngle)} per angle, ${r.angular.count} angles)`);
+  L.push(`Linear misclosure: ${fx(r.linear, cd)} ${unit(j)}  (N ${fxs(r.errN, cd)}, E ${fxs(r.errE, cd)})`);
+  L.push(`Total length: ${fx(r.perimeter, cd)} ${unit(j)}`);
+  L.push(`Precision: ${precisionText(r.precision)}`);
+  if (r.area != null) L.push(`Area: ${areaText(j, r.area)}`);
+  L.push('');
+  L.push('COURSES');
+  L.push(['From', 'To', dirLabel(j), 'Dist', 'Adj ' + dirLabel(j), 'Adj dist'].join('\t'));
+  r.courses.forEach((c) => L.push([c.from, c.to, fmtDir(j, c.az), fx(c.dist, cd), fmtDir(j, c.adjAz), fx(c.adjDist, cd)].join('\t')));
+  L.push('');
+  L.push('ADJUSTED COORDINATES');
+  L.push(['Point', 'Northing', 'Easting'].join('\t'));
+  r.points.forEach((p) => L.push([p.name, fx(p.n, cd), fx(p.e, cd)].join('\t')));
+  return L.join('\n');
+}
+
+
+// ---------- level runs ----------
+function viewLevel() {
+  const j = job(), l = lev();
+  const u = unit(j);
+  $main.innerHTML = `
+  <div class="split">
+    <div class="stack">
+      <div><div class="eyebrow">Level run</div>
+        <input id="l-name" data-l="name" value="${esc(l.name)}" aria-label="Level run name" style="font-family:var(--f-display);font-size:1.6rem;font-weight:700;background:transparent;border-color:transparent;padding-left:0">
+      </div>
+      <div class="panel stack">
+        <h3>Setup</h3>
+        <div class="row">${seg('kind', l.kind, [['loop', 'Closed loop'], ['connecting', 'Benchmark to benchmark']])}</div>
+        <div class="grid2">
+          <label>Starting benchmark elevation (${u})<input id="l-se" class="num" inputmode="decimal" data-l="startElev" value="${esc(l.startElev)}"></label>
+          ${l.kind === 'connecting' ? `<label>Closing benchmark elevation (${u})<input id="l-ee" class="num" inputmode="decimal" data-l="endElev" value="${esc(l.endElev)}"></label>` : ''}
+          <label>Run length (${u}) <span class="hint">For the allowable error</span><input id="l-len" class="num" inputmode="decimal" data-l="length" value="${esc(l.length)}"></label>
+          <label>Standard<select id="l-order" data-l="order">${Object.entries(ORDERS).map(([k, o]) => `<option value="${k}" ${l.order === k ? 'selected' : ''}>${o.label}${o.mm ? ` (${o.mm} mm √km)` : ''}</option>`).join('')}</select></label>
+          ${l.order === 'ft' ? `<label>Constant <span class="hint">${j.units === 'm' ? 'mm × √km' : 'ft × √miles, e.g. 0.05'}</span><input id="l-k" class="num" inputmode="decimal" data-l="customK" value="${esc(l.customK)}"></label>` : ''}
+        </div>
+      </div>
+      <div class="panel stack">
+        <div class="row between"><h3>Level book</h3><span class="small muted">Rod readings in ${u}</span></div>
+        <div class="scroll">
+          <table class="entry">
+            <thead><tr><th>#</th><th>Station</th><th>BS (+)</th><th>FS (−)</th><th>IS</th><th>Note</th><th></th></tr></thead>
+            <tbody>${l.rows.map((r, i) => `<tr>
+              <td class="idx">${i + 1}</td>
+              <td><input id="lr${i}-sta" style="min-width:110px" data-lrow="${i}" data-f="sta" value="${esc(r.sta)}"></td>
+              <td><input id="lr${i}-bs" class="w-dist" inputmode="decimal" data-lrow="${i}" data-f="bs" value="${esc(r.bs)}"></td>
+              <td><input id="lr${i}-fs" class="w-dist" inputmode="decimal" data-lrow="${i}" data-f="fs" value="${esc(r.fs)}" ${i === 0 ? 'disabled placeholder="—"' : ''}></td>
+              <td><input id="lr${i}-is" class="w-dist" inputmode="decimal" data-lrow="${i}" data-f="is" value="${esc(r.is)}" ${i === 0 ? 'disabled placeholder="—"' : ''}></td>
+              <td><input id="lr${i}-d" style="min-width:140px" data-lrow="${i}" data-f="desc" value="${esc(r.desc)}"></td>
+              <td><button class="ghost icon-btn" data-act="del-lrow" data-i="${i}" aria-label="Remove row ${i + 1}">✕</button></td>
+            </tr>`).join('')}</tbody>
+          </table>
+        </div>
+        <div class="row">
+          <button data-act="add-lrow" data-kind="tp">+ Turning point</button>
+          <button data-act="add-lrow" data-kind="is">+ Side shot</button>
+          <span class="spacer"></span>
+          <span class="small muted">Adjustment</span>${seg('adjust', l.adjust, [['setups', 'By setups'], ['none', 'None']])}
+        </div>
+        <p class="hint" style="margin:0">Row 1 is the benchmark: enter its backsight. A turning point gets a foresight, then the backsight from your next setup. Side shots such as rims and inverts go in IS on their own row. End on the closing benchmark with a foresight only.</p>
+      </div>
+      <div class="row no-print"><button class="danger ghost" data-act="ask-del-lev">Delete level run</button></div>
+    </div>
+    <div class="sticky" id="results"></div>
+  </div>`;
+  renderLevelResults();
+}
+
+let lastLevel = null;
+function renderLevelResults() {
+  const j = job(), l = lev(), u = unit(j);
+  const el = document.getElementById('results');
+  if (!el) return;
+  document.querySelectorAll('[data-lrow]').forEach((inp) => {
+    const f = inp.dataset.f, v = inp.value.trim();
+    inp.setAttribute('aria-invalid', ['bs', 'fs', 'is'].includes(f) && !!v && !Number.isFinite(num(v)));
+  });
+  let r;
+  try { r = computeLevel({ ...l, units: j.units }); }
+  catch (e) {
+    lastLevel = null;
+    el.innerHTML = `<div class="panel stack"><h3>Results</h3><div class="notice">${esc(e instanceof LevelError ? e.message : 'Something in the level book could not be read.')}</div></div>`;
+    return;
+  }
+  lastLevel = r;
+  const d = 3;
+  const hasMis = Number.isFinite(r.misclosure);
+  const pill = r.pass == null ? '' : r.pass ? '<span class="pill good">Within allowable</span>' : '<span class="pill bad">Over allowable</span>';
+  el.innerHTML = `
+  <div class="panel stack">
+    <div class="row between"><h3>Results</h3><span class="small muted">${r.adjusted ? `Adjusted over ${r.setups} setups` : 'Unadjusted'}</span></div>
+    <div class="metrics">
+      <div class="metric hero"><div><div class="k">Misclosure</div><div class="v">${hasMis ? `${fxs(r.misclosure, d)} ${u}` : 'No closing elevation'}</div></div>${pill}</div>
+      <div class="metric"><div class="k">Allowable</div><div class="v">${Number.isFinite(r.allowable) ? `±${fx(r.allowable, d)} ${u}` : '—'}</div>
+        <div class="s">${Number.isFinite(r.allowable) ? (ORDERS[l.order] || ORDERS.third).label : 'Enter the run length'}</div></div>
+      <div class="metric"><div class="k">Closing elevation</div><div class="v">${fx(r.computedEnd, d)}</div>
+        <div class="s">${Number.isFinite(r.knownEnd) ? `Known ${fx(r.knownEnd, d)}` : ''}</div></div>
+      <div class="metric"><div class="k">ΣBS − ΣFS</div><div class="v">${fxs(r.arithmetic.diff, d)}</div>
+        <div class="s">${fx(r.arithmetic.sumBS, d)} − ${fx(r.arithmetic.sumFS, d)}</div></div>
+      <div class="metric"><div class="k">Arithmetic check</div><div class="v">${r.arithmetic.ok ? 'Checks' : 'Does not check'}</div>
+        <div class="s">Rise ${fxs(r.arithmetic.rise, d)} matches ΣBS − ΣFS</div></div>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Station</th><th class="n">BS</th><th class="n">HI</th><th class="n">FS</th><th class="n">IS</th><th class="n">Elev</th><th class="n">Corr</th><th class="n">Adj elev</th><th>Note</th></tr></thead>
+      <tbody>${r.rows.map((x) => `<tr>
+        <td class="t">${esc(x.sta)}${x.kind === 'IS' ? ' <span class="small muted">side shot</span>' : ''}</td>
+        <td class="n">${x.bs != null ? fx(x.bs, d) : ''}</td><td class="n">${x.hi != null ? fx(x.hi, d) : ''}</td>
+        <td class="n">${x.fs != null ? fx(x.fs, d) : ''}</td><td class="n">${x.is != null ? fx(x.is, d) : ''}</td>
+        <td class="n">${fx(x.elev, d)}</td><td class="n">${fxs(x.corr, d)}</td><td class="n"><b>${fx(x.adjElev, d)}</b></td><td class="t">${esc(x.desc)}</td></tr>`).join('')}
+        <tr><td class="t"><b>Sum</b></td><td class="n">${fx(r.arithmetic.sumBS, d)}</td><td></td><td class="n">${fx(r.arithmetic.sumFS, d)}</td><td colspan="5"></td></tr>
+      </tbody></table></div>
+    <div class="row no-print">
+      <button class="primary" data-act="lev-pts">Update point elevations</button>
+      <button data-act="lev-csv">${inFrame ? 'Get' : 'Download'} CSV</button>
+      <button data-act="lev-report">Copy report</button>
+      ${inFrame ? '' : '<button data-act="print">Print</button>'}
+    </div>
+    <p class="hint" style="margin:0">Update point elevations writes each adjusted elevation into the job's point with the same name, when there is one.</p>
+  </div>`;
+}
+
+function levelReportText() {
+  const j = job(), l = lev(), r = lastLevel, u = unit(j);
+  if (!r) return '';
+  const L = [`LEVEL REPORT - ${l.name}`, `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}`, `Date: ${new Date().toLocaleString()}`,
+    `Run: ${l.kind === 'loop' ? 'Closed loop' : 'Benchmark to benchmark'}, ${r.setups} setups, length ${Number.isFinite(r.length) ? r.length + ' ' + u : 'not given'}`, ''];
+  L.push(`Sum BS ${fx(r.arithmetic.sumBS)}  Sum FS ${fx(r.arithmetic.sumFS)}  Difference ${fxs(r.arithmetic.diff)}  Arithmetic check: ${r.arithmetic.ok ? 'OK' : 'FAILED'}`);
+  if (Number.isFinite(r.misclosure)) L.push(`Misclosure ${fxs(r.misclosure)} ${u}   Allowable ${Number.isFinite(r.allowable) ? '±' + fx(r.allowable) + ' ' + u + ' (' + (ORDERS[l.order] || ORDERS.third).label + ')' : 'not computed'}${r.pass == null ? '' : r.pass ? '   PASS' : '   FAIL'}`);
+  L.push('');
+  L.push(['Station', 'BS', 'HI', 'FS', 'IS', 'Elev', 'Corr', 'Adj elev', 'Note'].join('\t'));
+  r.rows.forEach((x) => L.push([x.sta, x.bs != null ? fx(x.bs) : '', x.hi != null ? fx(x.hi) : '', x.fs != null ? fx(x.fs) : '', x.is != null ? fx(x.is) : '', fx(x.elev), fxs(x.corr), fx(x.adjElev), x.desc].join('\t')));
+  return L.join('\n');
+}
+
+// ---------- COGO ----------
+function pointFields(id, label) {
+  const j = job(), c = ui.cogo || {};
+  return `<div class="stack" style="gap:6px">
+    <span class="eyebrow">${label}</span>
+    <div class="grid3">
+      <label>Point #<input id="${id}-p" data-c="${id}P" list="pt-list" value="${esc(c[id + 'P'] || '')}" placeholder="optional"></label>
+      <label>Northing<input id="${id}-n" class="num" inputmode="decimal" data-c="${id}N" value="${esc(c[id + 'N'] || '')}"></label>
+      <label>Easting<input id="${id}-e" class="num" inputmode="decimal" data-c="${id}E" value="${esc(c[id + 'E'] || '')}"></label>
+    </div></div>`;
+}
+
+function viewCogo() {
+  const j = job();
+  ui.cogo = ui.cogo || {};
+  const tab = ui.cogoTab || 'inverse';
+  const c = ui.cogo;
+  const f = (key, label, ph = '', mode = 'decimal') => `<label>${label}<input id="c-${key}" class="num" ${mode === 'text' ? 'autocapitalize="characters"' : `inputmode="${mode}"`} data-c="${key}" value="${esc(c[key] || '')}" placeholder="${ph}"></label>`;
+  let body = '';
+  if (tab === 'inverse') body = pointFields('a', 'From point') + pointFields('b', 'To point');
+  if (tab === 'forward') body = pointFields('a', 'From point') + `<div class="grid2">${f('dir', dirLabel(j), dirHint(j), 'text')}${f('dist', `Distance (${unit(j)})`)}</div><label>New point # <span class="hint">To save the result</span><input id="c-newP" data-c="newP" value="${esc(c.newP || '')}"></label>`;
+  if (tab === 'intersect') {
+    const kind = c.ix || 'dd';
+    body = `<div class="row">${seg('ix', kind, [['dd', `${dirLabel(j)} – ${dirLabel(j)}`], ['rr', 'Distance – Distance'], ['dr', `${dirLabel(j)} – Distance`]])}</div>`
+      + pointFields('a', 'Point A') + `<div class="grid2">${kind === 'rr' ? f('r1', `Distance from A (${unit(j)})`) : f('d1', `${dirLabel(j)} from A`, dirHint(j), 'text')}</div>`
+      + pointFields('b', 'Point B') + `<div class="grid2">${kind === 'dd' ? f('d2', `${dirLabel(j)} from B`, dirHint(j), 'text') : f('r2', `Distance from B (${unit(j)})`)}</div>`
+      + `<label>New point # <span class="hint">To save the result</span><input id="c-newP" data-c="newP" value="${esc(c.newP || '')}"></label>`;
+  }
+  if (tab === 'convert') body = `${f('ang', 'Angle or direction', '45.3015, 45 30 15, 45.5d or N45.3015E', 'text')}`;
+
+  $main.innerHTML = `
+  <div class="split">
+    <div class="stack">
+      <div><div class="eyebrow">COGO</div><h1>Calculators</h1></div>
+      <div class="tabs" role="tablist">${[['inverse', 'Inverse'], ['forward', 'Point by direction'], ['intersect', 'Intersection'], ['convert', 'Angle converter']].map(([k, l]) =>
+        `<button role="tab" aria-selected="${tab === k}" data-act="cogo-tab" data-tab="${k}">${l}</button>`).join('')}</div>
+      <div class="panel stack">${body}</div>
+      <datalist id="pt-list">${j.points.map((p) => `<option value="${esc(p.name)}">${esc(p.desc || '')}</option>`).join('')}</datalist>
+      <p class="hint" style="margin:0">Type a saved point number to fill its coordinates. Points come from traverses you save and from the Points list.</p>
+    </div>
+    <div class="sticky" id="results"></div>
+  </div>`;
+  renderCogo();
+}
+
+function cpt(id) {
+  const c = ui.cogo;
+  return { n: num(c[id + 'N']), e: num(c[id + 'E']) };
+}
+const okPt = (p) => Number.isFinite(p.n) && Number.isFinite(p.e);
+
+function renderCogo() {
+  const j = job(), c = ui.cogo, tab = ui.cogoTab || 'inverse', cd = j.coordDecimals ?? 3;
+  const el = document.getElementById('results');
+  if (!el) return;
+  const wrap = (inner) => `<div class="panel stack"><h3>Result</h3>${inner}</div>`;
+  const need = (msg) => wrap(`<p class="muted" style="margin:0">${msg}</p>`);
+  const ptRow = (p, label, i) => `<div class="metric"><div class="k">${esc(label)}</div><div class="v">N ${fx(p.n, cd)}<br>E ${fx(p.e, cd)}</div>
+     <div class="row" style="margin-top:6px"><button data-act="cogo-save" data-n="${p.n}" data-e="${p.e}" data-i="${i}">Save as point ${esc(c.newP || '')}</button></div></div>`;
+  const a = cpt('a'), b = cpt('b');
+
+  if (tab === 'inverse') {
+    if (!okPt(a) || !okPt(b)) { el.innerHTML = need('Enter both points.'); return; }
+    const r = inverse(a, b);
+    el.innerHTML = wrap(`<div class="metrics">
+      <div class="metric hero"><div><div class="k">${dirLabel(j)}</div><div class="v">${fmtDir(j, r.az)}</div></div></div>
+      <div class="metric"><div class="k">Distance</div><div class="v">${fx(r.dist, cd)} ${unit(j)}</div></div>
+      <div class="metric"><div class="k">Reverse</div><div class="v" style="font-size:1rem">${fmtDir(j, norm360(r.az + 180))}</div></div>
+      <div class="metric"><div class="k">ΔN</div><div class="v">${fxs(r.dN, cd)}</div></div>
+      <div class="metric"><div class="k">ΔE</div><div class="v">${fxs(r.dE, cd)}</div></div>
+      <div class="metric"><div class="k">Azimuth</div><div class="v" style="font-size:1rem">${formatDMS(r.az, j.secDecimals)}</div></div>
+      <div class="metric"><div class="k">Bearing</div><div class="v" style="font-size:1rem">${formatBearing(r.az, j.secDecimals)}</div></div>
+    </div>`);
+  }
+  if (tab === 'forward') {
+    const az = parseDirection(c.dir), d = num(c.dist);
+    if (!okPt(a) || !Number.isFinite(az) || !Number.isFinite(d)) { el.innerHTML = need(`Enter the from point, a ${dirLabel(j).toLowerCase()}, and a distance.`); return; }
+    el.innerHTML = wrap(`<div class="metrics">${ptRow(forward(a, az, d), 'New point', 0)}</div>`);
+  }
+  if (tab === 'intersect') {
+    const kind = c.ix || 'dd';
+    let sols = [];
+    if (!okPt(a) || !okPt(b)) { el.innerHTML = need('Enter both points.'); return; }
+    if (kind === 'dd') {
+      const d1 = parseDirection(c.d1), d2 = parseDirection(c.d2);
+      if (!Number.isFinite(d1) || !Number.isFinite(d2)) { el.innerHTML = need('Enter a direction from each point.'); return; }
+      const p = intersectDirDir(a, d1, b, d2);
+      if (!p) { el.innerHTML = need('Those lines are parallel and never meet.'); return; }
+      sols = [{ ...p, label: 'Intersection' }];
+    } else if (kind === 'rr') {
+      const r1 = num(c.r1), r2 = num(c.r2);
+      if (!(r1 > 0) || !(r2 > 0)) { el.innerHTML = need('Enter a distance from each point.'); return; }
+      sols = intersectDistDist(a, r1, b, r2).map((p) => ({ ...p, label: p.side === 'on line' ? 'Single solution' : `${p.side === 'right' ? 'Right' : 'Left'} of A → B` }));
+      if (!sols.length) { el.innerHTML = need('No solution. The distances are too short to reach or one circle sits inside the other.'); return; }
+    } else {
+      const d1 = parseDirection(c.d1), r2 = num(c.r2);
+      if (!Number.isFinite(d1) || !(r2 > 0)) { el.innerHTML = need('Enter a direction from A and a distance from B.'); return; }
+      sols = intersectDirDist(a, d1, b, r2).map((p, i, arr) => ({ ...p, label: arr.length === 1 ? 'Single solution' : (p.along < 0 ? 'Behind A' : i === 0 ? 'Nearer to A' : 'Farther from A') }));
+      if (!sols.length) { el.innerHTML = need('No solution. The line misses that circle.'); return; }
+    }
+    el.innerHTML = wrap(`<div class="metrics">${sols.map((p, i) => ptRow(p, p.label, i)).join('')}</div>`);
+  }
+  if (tab === 'convert') {
+    const s = String(c.ang || '').trim();
+    if (!s) { el.innerHTML = need('Type an angle or direction.'); return; }
+    const isBrg = /^[NSns]/.test(s);
+    const v = isBrg ? parseDirection(s) : parseAngle(s);
+    if (!Number.isFinite(v)) { el.innerHTML = need('That does not read as an angle. Try 45.3015, 45 30 15 or N45.3015E.'); return; }
+    const asDir = v >= 0 && v <= 360;
+    el.innerHTML = wrap(`<div class="metrics">
+      <div class="metric hero"><div><div class="k">Degrees minutes seconds</div><div class="v">${formatDMS(v, 2)}</div></div></div>
+      <div class="metric"><div class="k">Decimal degrees</div><div class="v">${v.toFixed(8)}</div></div>
+      <div class="metric"><div class="k">DDD.MMSS</div><div class="v">${toDDMMSS(v, 1)}</div></div>
+      <div class="metric"><div class="k">Radians</div><div class="v">${(v * Math.PI / 180).toFixed(9)}</div></div>
+      <div class="metric"><div class="k">Gons</div><div class="v">${(v * 400 / 360).toFixed(6)}</div></div>
+      ${asDir ? `<div class="metric"><div class="k">As bearing</div><div class="v" style="font-size:1rem">${formatBearing(v, 1)}</div></div>
+      <div class="metric"><div class="k">Back direction</div><div class="v" style="font-size:1rem">${fmtDir(j, norm360(v + 180))}</div></div>` : ''}
+    </div>`);
+  }
+}
+
+// ---------- points ----------
+function viewPoints() {
+  const j = job(), cd = j.coordDecimals ?? 3;
+  $main.innerHTML = `
+  <div class="stack">
+    <div class="row between"><div><div class="eyebrow">Job points</div><h1>Points</h1></div>
+      <div class="row"><button data-act="pts-csv">${inFrame ? 'Get' : 'Download'} CSV</button></div></div>
+    <div class="panel stack">
+      <h3>Add a point</h3>
+      <div class="grid3">
+        <label>Point #<input id="np-p"></label>
+        <label>Northing<input id="np-n" class="num" inputmode="decimal"></label>
+        <label>Easting<input id="np-e" class="num" inputmode="decimal"></label>
+        <label>Elevation<input id="np-z" class="num" inputmode="decimal"></label>
+        <label style="grid-column: span 2">Description<input id="np-d" autocapitalize="characters"></label>
+      </div>
+      <div class="row"><button class="primary" data-act="add-pt">Add point</button></div>
+    </div>
+    <div class="panel stack">
+      <h3>${j.points.length} point${j.points.length === 1 ? '' : 's'}</h3>
+      ${j.points.length ? `<div class="scroll"><table>
+        <thead><tr><th>Point</th><th class="n">Northing</th><th class="n">Easting</th><th class="n">Elev</th><th>Description</th><th></th></tr></thead>
+        <tbody>${j.points.map((p, i) => `<tr><td class="t">${esc(p.name)}</td><td class="n">${fx(p.n, cd)}</td><td class="n">${fx(p.e, cd)}</td><td class="n">${p.z === '' || p.z == null ? '' : fx(Number(p.z), cd)}</td><td class="t">${esc(p.desc)}</td>
+          <td><button class="ghost icon-btn" data-act="del-pt" data-i="${i}" aria-label="Delete point ${esc(p.name)}">✕</button></td></tr>`).join('')}</tbody>
+      </table></div>` : '<p class="muted" style="margin:0">No points yet. Add one above, save them from a traverse, or import a CSV.</p>'}
+    </div>
+    <div class="panel stack">
+      <h3>Import PNEZD CSV</h3>
+      <p class="small muted" style="margin:0">Point, Northing, Easting, Elevation, Description. One point per line. A point number that already exists is replaced.</p>
+      <textarea id="pts-import" placeholder="101,5000.000,5000.000,100.25,IP FND"></textarea>
+      <div class="row"><button class="primary" data-act="import-pts">Import</button>
+        <label class="btn" style="flex-direction:row;color:var(--ink);font-size:1rem">Choose a file<input id="pts-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden></label></div>
+    </div>
+  </div>`;
+}
+
+function upsertPoints(pts) {
+  const j = job();
+  let added = 0, replaced = 0;
+  for (const p of pts) {
+    const i = j.points.findIndex((x) => String(x.name) === String(p.name));
+    if (i >= 0) { j.points[i] = { ...j.points[i], ...p }; replaced++; } else { j.points.push(p); added++; }
+  }
+  persist(true);
+  return { added, replaced };
+}
+
+// ---------- events ----------
+$main.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act], button[data-seg]');
+  if (!btn) return;
+  const j = job(), t = trav();
+
+  if (btn.dataset.seg) {
+    const name = btn.dataset.seg, val = btn.dataset.val;
+    if (ui.view === 'job') { j[name] = val; persist(true); viewJob(); return; }
+    if (ui.view === 'traverse') {
+      t[name] = val;
+      if (name === 'kind' && val === 'connecting' && t.method === 'interior') t.method = 'anglesRight';
+      persist(); viewTraverse(); return;
+    }
+    if (ui.view === 'level') { lev()[name] = val; persist(); viewLevel(); return; }
+    if (ui.view === 'cogo') { ui.cogo[name] = val; persist(); viewCogo(); return; }
+  }
+
+  switch (btn.dataset.act) {
+    case 'new-job': {
+      const nj = store.newJob(`Job ${data.jobs.filter((x) => !x.example).length + 1}`);
+      data.jobs.unshift(nj); ui.jobId = nj.id; persist(true); go('job'); break;
+    }
+    case 'open-job': ui.jobId = btn.dataset.id; go('job'); break;
+    case 'backup': offerFile(`survey-buddy-backup-${new Date().toISOString().slice(0, 10)}.json`, store.exportJSON({ jobs: data.jobs }), 'application/json'); break;
+    case 'nav': go(btn.dataset.view); break;
+    case 'new-trav': {
+      const nt = store.newTraverse(`Traverse ${j.traverses.length + 1}`);
+      j.traverses.push(nt); ui.travId = nt.id; persist(true); go('traverse'); break;
+    }
+    case 'open-trav': ui.travId = btn.dataset.id; go('traverse'); break;
+    case 'ask-del-job':
+      document.getElementById('del-job').innerHTML = `<span class="row"><span class="small">Delete "${esc(j.name)}"?</span><button class="primary" data-act="del-job">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
+    case 'del-job': data.jobs = data.jobs.filter((x) => x.id !== j.id); ui.jobId = null; persist(true); go('jobs'); break;
+    case 'cancel': render(); break;
+    case 'add-row': {
+      const last = t.rows[t.rows.length - 1];
+      const nextName = String((parseInt(last?.to, 10) || t.rows.length + 1) + 1);
+      if (t.kind === 'loop' && last) { last.to = String(parseInt(t.rows[t.rows.length - 2]?.to, 10) + 1 || t.rows.length + 1); }
+      t.rows.push({ to: t.kind === 'loop' ? t.startName : nextName, angle: '', dir: '', dist: '' });
+      persist(); viewTraverse();
+      const ins = document.querySelectorAll(`[data-row="${t.rows.length - 1}"]`);
+      ins[1]?.focus();
+      break;
+    }
+    case 'del-row': if (t.rows.length > 1) { t.rows.splice(+btn.dataset.i, 1); persist(); viewTraverse(); } break;
+    case 'ask-del-trav':
+      btn.outerHTML = `<span class="row"><span class="small">Delete "${esc(t.name)}"?</span><button class="primary" data-act="del-trav">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
+    case 'del-trav': j.traverses = j.traverses.filter((x) => x.id !== t.id); ui.travId = null; persist(true); go('job'); break;
+    case 'save-pts': if (lastResult) { const r = upsertPoints(lastResult.points.map((p) => ({ name: p.name, n: +p.n.toFixed(6), e: +p.e.toFixed(6), z: '', desc: `TRAV ${t.name}` }))); toast(`${r.added} added, ${r.replaced} updated`); } break;
+    case 'csv': if (lastResult) offerFile(`${t.name.replace(/[^\w-]+/g, '_')}.csv`, pointsToCSV(lastResult.points, j.coordDecimals ?? 3), 'text/csv'); break;
+    case 'copy-report': copyText(reportText(), 'Report copied'); break;
+    case 'print': window.print(); break;
+    case 'new-lev': {
+      const nl = store.newLevel(`Level run ${j.levels.length + 1}`);
+      j.levels.push(nl); ui.levId = nl.id; persist(true); go('level'); break;
+    }
+    case 'open-lev': ui.levId = btn.dataset.id; go('level'); break;
+    case 'add-lrow': {
+      const l = lev();
+      const tps = l.rows.filter((x) => /^TP\d+$/.test(x.sta)).length;
+      const row = btn.dataset.kind === 'is' ? { sta: '', bs: '', fs: '', is: '', desc: '' } : { sta: `TP${tps + 1}`, bs: '', fs: '', is: '', desc: '' };
+      // New rows go before the closing benchmark when the last row is a plain foresight
+      const last = l.rows[l.rows.length - 1];
+      const at = l.rows.length > 1 && last && !String(last.bs).trim() && l.rows.length >= 2 ? l.rows.length - 1 : l.rows.length;
+      l.rows.splice(at, 0, row); persist(); viewLevel();
+      document.getElementById(`lr${at}-${btn.dataset.kind === 'is' ? 'sta' : 'fs'}`)?.focus();
+      break;
+    }
+    case 'del-lrow': { const l = lev(); if (l.rows.length > 1) { l.rows.splice(+btn.dataset.i, 1); persist(); viewLevel(); } break; }
+    case 'ask-del-lev':
+      btn.outerHTML = `<span class="row"><span class="small">Delete "${esc(lev().name)}"?</span><button class="primary" data-act="del-lev">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
+    case 'del-lev': j.levels = j.levels.filter((x) => x.id !== ui.levId); ui.levId = null; persist(true); go('job'); break;
+    case 'lev-csv': if (lastLevel) offerFile(`${lev().name.replace(/[^\w-]+/g, '_')}_levels.csv`, ['Station,Elevation,Adjusted elevation,Note', ...lastLevel.rows.map((x) => [x.sta, x.elev.toFixed(3), x.adjElev.toFixed(3), x.desc].map((c) => /[",]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c).join(','))].join('\n'), 'text/csv'); break;
+    case 'lev-report': copyText(levelReportText(), 'Report copied'); break;
+    case 'lev-pts': {
+      if (!lastLevel) break;
+      let n = 0;
+      lastLevel.rows.forEach((x) => { const p = j.points.find((q) => String(q.name) === x.sta); if (p) { p.z = +x.adjElev.toFixed(4); n++; } });
+      persist(true); toast(n ? `${n} point elevation${n === 1 ? '' : 's'} updated` : 'No job points share these station names'); break;
+    }
+    case 'cogo-tab': ui.cogoTab = btn.dataset.tab; persist(); viewCogo(); break;
+    case 'cogo-save': {
+      const name = String(ui.cogo.newP || '').trim();
+      if (!name) { toast('Type a new point # first'); document.getElementById('c-newP')?.focus(); break; }
+      const r = upsertPoints([{ name, n: +btn.dataset.n, e: +btn.dataset.e, z: '', desc: 'COGO' }]);
+      toast(r.added ? `Point ${name} saved` : `Point ${name} updated`);
+      const nn = parseInt(name, 10); if (Number.isFinite(nn) && String(nn) === name) { ui.cogo.newP = String(nn + 1); }
+      persist(); viewCogo(); break;
+    }
+    case 'add-pt': {
+      const p = { name: val('np-p'), n: num(val('np-n')), e: num(val('np-e')), z: val('np-z') === '' ? '' : num(val('np-z')), desc: val('np-d') };
+      if (!p.name || !Number.isFinite(p.n) || !Number.isFinite(p.e)) { toast('Point #, northing and easting are needed'); break; }
+      upsertPoints([p]); viewPoints(); document.getElementById('np-p')?.focus(); break;
+    }
+    case 'del-pt': j.points.splice(+btn.dataset.i, 1); persist(true); viewPoints(); break;
+    case 'pts-csv': offerFile(`${j.name.replace(/[^\w-]+/g, '_')}_points.csv`, pointsToCSV(j.points, j.coordDecimals ?? 3), 'text/csv'); break;
+    case 'import-pts': importPoints(val('pts-import')); break;
+  }
+});
+const val = (id) => (document.getElementById(id)?.value ?? '').trim();
+
+function importPoints(text) {
+  const { points, errors } = parsePNEZD(text);
+  if (!points.length) { toast(errors[0] || 'No points found'); return; }
+  const r = upsertPoints(points);
+  viewPoints();
+  toast(`${r.added} added, ${r.replaced} replaced${errors.length ? `, ${errors.length} lines skipped` : ''}`);
+}
+
+$main.addEventListener('input', (e) => {
+  const el = e.target;
+  const j = job(), t = trav();
+  if (el.dataset.job) {
+    const k = el.dataset.job;
+    j[k] = el.tagName === 'SELECT' ? Number(el.value) : el.value;
+    persist();
+    if (el.tagName === 'SELECT') viewJob();
+    return;
+  }
+  if (el.dataset.t) {
+    t[el.dataset.t] = el.value; persist();
+    if (el.dataset.t === 'startName') {
+      // keep the From column and the loop's last To in step
+      document.querySelectorAll('.entry tbody tr').forEach((tr, i) => { if (i === 0) tr.children[1].textContent = el.value; });
+      if (t.kind === 'loop') { const last = document.getElementById(`r${t.rows.length - 1}-to`); if (last) last.value = el.value; }
+    }
+    renderResults(); return;
+  }
+  if (el.dataset.row) {
+    const i = +el.dataset.row;
+    t.rows[i][el.dataset.f] = el.value; persist();
+    if (el.dataset.f === 'to') { const tr = document.querySelectorAll('.entry tbody tr')[i + 1]; if (tr) tr.children[1].textContent = el.value; }
+    renderResults(); return;
+  }
+  if (el.dataset.l) {
+    lev()[el.dataset.l] = el.value; persist();
+    if (el.tagName === 'SELECT') { viewLevel(); return; }
+    renderLevelResults(); return;
+  }
+  if (el.dataset.lrow) {
+    lev().rows[+el.dataset.lrow][el.dataset.f] = el.value; persist();
+    renderLevelResults(); return;
+  }
+  if (el.dataset.c) {
+    const k = el.dataset.c;
+    ui.cogo[k] = el.value;
+    // Point # typed: fill coordinates from saved points
+    if (/^[ab]P$/.test(k)) {
+      const id = k[0];
+      const p = j.points.find((x) => String(x.name) === el.value.trim());
+      if (p) {
+        ui.cogo[id + 'N'] = String(p.n); ui.cogo[id + 'E'] = String(p.e);
+        document.getElementById(`${id}-n`).value = p.n; document.getElementById(`${id}-e`).value = p.e;
+      }
+    }
+    persist(); renderCogo();
+  }
+});
+
+$main.addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.id === 'restore-file' && el.files?.[0]) {
+    el.files[0].text().then((txt) => {
+      try { const n = store.importJSON(data, txt); persist(true); viewJobs(); toast(`${n} job${n === 1 ? '' : 's'} restored`); }
+      catch (err) { toast(err.message || 'That file could not be read'); }
+    });
+  }
+  if (el.id === 'pts-file' && el.files?.[0]) el.files[0].text().then(importPoints);
+});
+
+// Enter moves to the next input in the course table, like a data collector
+$main.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.target.matches('.entry input')) return;
+  e.preventDefault();
+  const all = [...document.querySelectorAll('.entry input:not([readonly])')];
+  const i = all.indexOf(e.target);
+  if (i >= 0 && i < all.length - 1) all[i + 1].focus();
+  else document.querySelector('[data-act="add-row"], [data-act="add-lrow"]')?.click();
+});
+
+render();
