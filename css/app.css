@@ -160,7 +160,8 @@ td.t { font-family: var(--f-body); }
 .card .title { font-family: var(--f-display); font-size: 1.25rem; font-weight: 600; }
 .tag { display: inline-block; font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; padding: 2px 8px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 .tools { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
-.tool { display: flex; gap: 12px; align-items: flex-start; }
+.tool { display: flex; flex-direction: row; gap: 12px; align-items: flex-start; }
+@media (max-width: 520px) { .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .tool { flex-direction: column; gap: 6px; padding: 12px; } .tool .small { font-size: .8rem; } }
 .tool svg { flex: none; color: var(--accent); }
 .soon { opacity: .6; cursor: default; }
 .soon:hover { border-color: var(--line); }
@@ -183,3 +184,5 @@ td.t { font-family: var(--f-body); }
   .split { display: block; }
   th, td { padding: 3px 6px; }
 }
+
+details > summary { cursor: pointer; min-height: 32px; display: list-item; }

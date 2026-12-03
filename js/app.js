@@ -10,6 +10,13 @@ import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist 
 const data = store.load();
 if (!data.jobs.length) { data.jobs.push(store.exampleJob()); store.save(data); }
 const ui = data.ui || (data.ui = {});
+// A built-in workspace so every tool works without making a job first
+let quick = data.jobs.find((j) => j.quick);
+if (!quick) {
+  quick = Object.assign(store.newJob('Quick work'), { id: 'quick', quick: true });
+  data.jobs.unshift(quick); store.save(data);
+}
+if (!data.jobs.some((j) => j.id === ui.jobId)) ui.jobId = quick.id;
 const inFrame = (() => { try { return window.self !== window.top; } catch { return true; } })();
 const $main = document.getElementById('main');
 const $crumbs = document.getElementById('crumbs');
@@ -98,6 +105,7 @@ const icons = {
   trav: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M4 22 L9 6 L22 5 L25 19 Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="4" cy="22" r="2.5" fill="currentColor"/><circle cx="9" cy="6" r="2.5" fill="currentColor"/><circle cx="22" cy="5" r="2.5" fill="currentColor"/><circle cx="25" cy="19" r="2.5" fill="currentColor"/></svg>`,
   cogo: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M5 23 L23 5" stroke="currentColor" stroke-width="2"/><path d="M5 23 H23" stroke="currentColor" stroke-width="2"/><path d="M13 23 A8 8 0 0 0 10.7 17.3" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
   pts: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3v22M3 14h22" stroke="currentColor" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
+  level: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 20h22" stroke="currentColor" stroke-width="2"/><path d="M8 20V9M20 20V6" stroke="currentColor" stroke-width="2"/><path d="M5 9h6M17 6h6" stroke="currentColor" stroke-width="2"/><path d="M8 13 L20 10" stroke="currentColor" stroke-width="2" stroke-dasharray="2 2"/></svg>`,
   soon: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="5" y="4" width="18" height="21" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 10h10M9 15h10M9 20h6" stroke="currentColor" stroke-width="2"/></svg>`,
 };
 document.getElementById('logo').innerHTML = icons.logo;
@@ -112,18 +120,17 @@ function go(view) {
 window.addEventListener('hashchange', () => { ui.view = location.hash.slice(1); render(); });
 
 function render() {
-  let v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (ui.view || 'jobs');
-  if (v !== 'jobs' && !job()) v = 'jobs';
-  if (v === 'traverse' && !trav()) v = job() ? 'job' : 'jobs';
-  if (v === 'level' && !lev()) v = job() ? 'job' : 'jobs';
+  let v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'job';
+  if (!job()) ui.jobId = quick.id;
+  if (v === 'traverse' && !trav()) v = 'job';
+  if (v === 'level' && !lev()) v = 'job';
   ui.view = v;
   const j = job();
   const crumbs = [];
-  if (v !== 'jobs') crumbs.push(`<a href="#jobs">Jobs</a>`);
-  if (j && v !== 'jobs' && v !== 'job') crumbs.push(`<span>/</span><a href="#job">${esc(j.name)}</a>`);
+  if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
   $crumbs.innerHTML = crumbs.join('');
   ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, cogo: viewCogo, points: viewPoints })[v]();
-  document.title = v === 'jobs' ? 'Survey Buddy' : `${j?.name || ''} · Survey Buddy`;
+  document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Buddy` : 'Survey Buddy';
 }
 
 // ---------- jobs ----------
@@ -133,15 +140,15 @@ function viewJobs() {
   $main.innerHTML = `
   <div class="stack">
     <div class="row between">
-      <div><div class="eyebrow">Survey Buddy</div><h1>Jobs</h1></div>
+      <div><div class="eyebrow">Optional</div><h1>Jobs</h1><p class="small muted" style="margin:4px 0 0">Group work into jobs only if you want to. Everything else works without one.</p></div>
       <button class="primary" data-act="new-job">+ New job</button>
     </div>
     ${storageNote}
     <div class="cards">
       ${data.jobs.map((j) => `
         <button class="card" data-act="open-job" data-id="${j.id}">
-          <span class="row between"><span class="title">${esc(j.name)}</span>${j.example ? '<span class="tag">Example</span>' : ''}</span>
-          <span class="small muted">${esc(j.client || 'No client')} · ${new Date(j.created).toLocaleDateString()}</span>
+          <span class="row between"><span class="title">${esc(j.name)}</span>${j.example ? '<span class="tag">Example</span>' : j.quick ? '<span class="tag">Default</span>' : j.id === ui.jobId ? '<span class="tag">Open</span>' : ''}</span>
+          <span class="small muted">${j.quick ? 'Work saved without a job' : `${esc(j.client || 'No job number')} · ${new Date(j.created).toLocaleDateString()}`}</span>
           <span class="small muted">${j.traverses.length} traverse${j.traverses.length === 1 ? '' : 's'} · ${j.points.length} point${j.points.length === 1 ? '' : 's'} · ${unit(j)} · ${j.dirMode === 'azimuth' ? 'azimuths' : 'bearings'}</span>
         </button>`).join('') || '<p class="muted">No jobs yet. Start one with New job.</p>'}
     </div>
@@ -156,69 +163,63 @@ function viewJobs() {
   </div>`;
 }
 
-// ---------- job ----------
+// ---------- home: tools first ----------
 function viewJob() {
   const j = job();
+  const work = [
+    ...j.traverses.map((t) => {
+      let sub = 'Not finished';
+      try { const r = computeTraverse(t); sub = `Precision ${precisionText(r.precision)} · ${r.courses.length} courses`; } catch {}
+      return { act: 'open-trav', id: t.id, title: t.name, kind: 'Traverse', sub };
+    }),
+    ...j.levels.map((l) => {
+      let sub = 'Not finished';
+      try { const r = computeLevel({ ...l, units: j.units }); sub = Number.isFinite(r.misclosure) ? `Misclosure ${fxs(r.misclosure, 3)} ${unit(j)}${r.pass == null ? '' : r.pass ? ' · within allowable' : ' · over allowable'}` : `${r.rows.length} readings`; } catch {}
+      return { act: 'open-lev', id: l.id, title: l.name, kind: 'Level run', sub };
+    }),
+  ].reverse();
+  const tool = (act, view, icon, title, sub) => `<button class="card tool" data-act="${act}" ${view ? `data-view="${view}"` : ''}>${icon}<span><span class="title">${title}</span><br><span class="small muted">${sub}</span></span></button>`;
   $main.innerHTML = `
   <div class="stack">
-    <div><div class="eyebrow">Job ${j.example ? '· <span class="tag">Example</span>' : ''}</div><h1>${esc(j.name)}</h1></div>
-    <div class="panel stack">
-      <h3>Job settings</h3>
-      <div class="grid2">
-        <label>Job name<input id="job-name" data-job="name" value="${esc(j.name)}"></label>
-        <label>Client or project number<input id="job-client" data-job="client" value="${esc(j.client)}"></label>
-      </div>
-      <div class="row" style="gap:20px">
-        <div class="stack" style="gap:4px"><span class="eyebrow">Distance units</span>${seg('units', j.units, [['ft', 'Feet'], ['m', 'Meters']])}</div>
-        <div class="stack" style="gap:4px"><span class="eyebrow">Directions</span>${seg('dirMode', j.dirMode, [['bearing', 'Bearings'], ['azimuth', 'Azimuths']])}</div>
-        <label style="width:150px">Seconds shown<select id="job-sec" data-job="secDecimals">${[0, 1, 2].map((d) => `<option value="${d}" ${j.secDecimals === d ? 'selected' : ''}>${d === 0 ? 'Whole (15")' : d === 1 ? 'Tenths (15.2")' : 'Hundredths'}</option>`).join('')}</select></label>
-        <label style="width:150px">Coordinate decimals<select id="job-cd" data-job="coordDecimals">${[2, 3, 4].map((d) => `<option value="${d}" ${j.coordDecimals === d ? 'selected' : ''}>${d} places</option>`).join('')}</select></label>
-      </div>
-      <p class="hint" style="margin:0">You can always type either form. A direction starting with N or S is read as a bearing, and a plain number as an azimuth.</p>
+    <div class="row between">
+      <h1>Tools</h1>
+      <span class="small muted">${j.quick ? 'No job selected' : `Job: <b>${esc(j.name)}</b>`} · <a href="#jobs">${j.quick ? 'Use a job' : 'Change'}</a></span>
+    </div>
+    <div class="tools">
+      ${tool('new-trav', '', icons.trav, 'Traverse', 'Closure, precision, compass rule, coordinates and area')}
+      ${tool('new-lev', '', icons.level, 'Level run', 'BS / FS book, elevations, misclosure and adjustment')}
+      ${tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angle converter')}
+      ${tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import or export CSV`)}
+    </div>
+    <p class="small muted" style="margin:0">Coming next: sewer measure down sheet, field notes, control ties and site photos.</p>
+
+    <div class="panel row" style="gap:20px">
+      <div class="stack" style="gap:4px"><span class="eyebrow">Units</span>${seg('units', j.units, [['ft', 'Feet'], ['m', 'Meters']])}</div>
+      <div class="stack" style="gap:4px"><span class="eyebrow">Directions</span>${seg('dirMode', j.dirMode, [['bearing', 'Bearings'], ['azimuth', 'Azimuths']])}</div>
+      <label style="width:150px">Seconds shown<select id="job-sec" data-job="secDecimals">${[0, 1, 2].map((d) => `<option value="${d}" ${j.secDecimals === d ? 'selected' : ''}>${d === 0 ? 'Whole (15")' : d === 1 ? 'Tenths (15.2")' : 'Hundredths'}</option>`).join('')}</select></label>
+      <label style="width:150px">Coordinate decimals<select id="job-cd" data-job="coordDecimals">${[2, 3, 4].map((d) => `<option value="${d}" ${j.coordDecimals === d ? 'selected' : ''}>${d} places</option>`).join('')}</select></label>
     </div>
 
-    <div class="stack">
-      <div class="row between"><h2>Traverses</h2><button class="primary" data-act="new-trav">+ New traverse</button></div>
-      <div class="cards">
-        ${j.traverses.map((t) => {
-          let sub = 'Not computed yet';
-          try { const r = computeTraverse(t); sub = `Precision ${precisionText(r.precision)} · ${r.courses.length} courses`; } catch {}
-          return `<button class="card" data-act="open-trav" data-id="${t.id}">
-            <span class="title">${esc(t.name)}</span>
-            <span class="small muted">${t.kind === 'loop' ? 'Closed loop' : 'Connecting'} · ${methodName(t.method)}</span>
-            <span class="small muted">${sub}</span></button>`;
-        }).join('') || '<p class="muted">No traverses yet.</p>'}
-      </div>
-    </div>
+    ${work.length ? `<div class="stack">
+      <h2>Recent work</h2>
+      <div class="cards">${work.map((w) => `<button class="card" data-act="${w.act}" data-id="${w.id}">
+        <span class="row between"><span class="title">${esc(w.title)}</span><span class="tag">${w.kind}</span></span>
+        <span class="small muted">${esc(w.sub)}</span></button>`).join('')}</div>
+    </div>` : ''}
 
-    <div class="stack">
-      <div class="row between"><h2>Level runs</h2><button class="primary" data-act="new-lev">+ New level run</button></div>
-      <div class="cards">
-        ${j.levels.map((l) => {
-          let sub = 'Not computed yet';
-          try { const r = computeLevel({ ...l, units: j.units }); sub = Number.isFinite(r.misclosure) ? `Misclosure ${fxs(r.misclosure, 3)} ${unit(j)}${r.pass == null ? '' : r.pass ? ' · within allowable' : ' · over allowable'}` : `${r.rows.length} readings`; } catch {}
-          return `<button class="card" data-act="open-lev" data-id="${l.id}">
-            <span class="title">${esc(l.name)}</span>
-            <span class="small muted">${l.kind === 'loop' ? 'Closed loop' : 'Benchmark to benchmark'} · ${(ORDERS[l.order] || ORDERS.third).label}</span>
-            <span class="small muted">${sub}</span></button>`;
-        }).join('') || '<p class="muted">No level runs yet.</p>'}
+    <details class="panel">
+      <summary><b>${j.quick ? 'Save this work under a job name' : 'Job name and number'}</b> <span class="small muted">optional</span></summary>
+      <div class="stack" style="margin-top:12px">
+        ${j.quick ? `<p class="small muted" style="margin:0">Give your current work a job name and number. New work after that also goes in this job until you switch.</p>` : ''}
+        <div class="grid2">
+          <label>Job name<input id="job-name" ${j.quick ? '' : 'data-job="name"'} value="${j.quick ? '' : esc(j.name)}" placeholder="e.g. Smith boundary"></label>
+          <label>Job number<input id="job-client" ${j.quick ? '' : 'data-job="client"'} value="${j.quick ? '' : esc(j.client)}" placeholder="e.g. 26-104"></label>
+        </div>
+        ${j.quick ? '<div class="row"><button class="primary" data-act="name-quick">Save as job</button></div>' : `
+        <div class="row between"><span class="small muted">Delete this job and everything in it from this device.</span>
+          <span id="del-job"><button class="danger" data-act="ask-del-job">Delete job</button></span></div>`}
       </div>
-    </div>
-
-    <div class="stack">
-      <h2>Tools</h2>
-      <div class="tools">
-        <button class="card tool" data-act="nav" data-view="cogo">${icons.cogo}<span><span class="title">COGO calculators</span><br><span class="small muted">Inverse, point by direction and distance, intersections, angle converter</span></span></button>
-        <button class="card tool" data-act="nav" data-view="points">${icons.pts}<span><span class="title">Points</span><br><span class="small muted">${j.points.length} saved. Import or export PNEZD CSV.</span></span></button>
-        ${['Sewer measure down sheet', 'Field notes', 'Control ties', 'Site photos'].map((n) =>
-          `<div class="card tool soon" aria-disabled="true">${icons.soon}<span><span class="title">${n}</span><br><span class="small muted">Coming next</span></span></div>`).join('')}
-      </div>
-    </div>
-
-    <div class="panel row between">
-      <span class="small muted">Delete this job and everything in it from this device.</span>
-      <span id="del-job"><button class="danger" data-act="ask-del-job">Delete job</button></span>
-    </div>
+    </details>
   </div>`;
 }
 
@@ -369,11 +370,12 @@ function renderResults() {
       <tbody>${r.points.map((p) => `<tr><td class="t">${esc(p.name)}</td><td class="n">${fx(p.n, cd)}</td><td class="n">${fx(p.e, cd)}</td></tr>`).join('')}</tbody>
     </table></div>
     <div class="row no-print">
-      <button class="primary" data-act="save-pts">Save points to job</button>
+      <button class="primary" data-act="save-pts">Save points</button>
       <button data-act="csv">${inFrame ? 'Get' : 'Download'} CSV</button>
-      <button data-act="copy-report">Copy report</button>
-      ${inFrame ? '' : '<button data-act="print">Print</button>'}
     </div>
+    <details class="no-print"><summary class="small"><b>Notes and report</b></summary>
+      <div class="row" style="margin-top:8px"><button data-act="copy-report">Copy report</button>${inFrame ? '' : '<button data-act="print">Print</button>'}</div>
+    </details>
   </div>`;
 }
 
@@ -427,7 +429,7 @@ function reportText() {
   const cd = j.coordDecimals ?? 3;
   const L = [];
   L.push(`TRAVERSE REPORT - ${t.name}`);
-  L.push(`Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}`);
+  L.push((j.quick ? 'Job: none' : `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}`));
   L.push(`Date: ${new Date().toLocaleString()}`);
   L.push(`Type: ${t.kind === 'loop' ? 'Closed loop' : 'Connecting'}, ${methodName(t.method)}, ${r.adjusted ? 'compass rule adjustment' : 'unadjusted'}`);
   L.push(`Units: ${unit(j)}`);
@@ -547,9 +549,10 @@ function renderLevelResults() {
     <div class="row no-print">
       <button class="primary" data-act="lev-pts">Update point elevations</button>
       <button data-act="lev-csv">${inFrame ? 'Get' : 'Download'} CSV</button>
-      <button data-act="lev-report">Copy report</button>
-      ${inFrame ? '' : '<button data-act="print">Print</button>'}
     </div>
+    <details class="no-print"><summary class="small"><b>Notes and report</b></summary>
+      <div class="row" style="margin-top:8px"><button data-act="lev-report">Copy report</button>${inFrame ? '' : '<button data-act="print">Print</button>'}</div>
+    </details>
     <p class="hint" style="margin:0">Update point elevations writes each adjusted elevation into the job's point with the same name, when there is one.</p>
   </div>`;
 }
@@ -557,7 +560,7 @@ function renderLevelResults() {
 function levelReportText() {
   const j = job(), l = lev(), r = lastLevel, u = unit(j);
   if (!r) return '';
-  const L = [`LEVEL REPORT - ${l.name}`, `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}`, `Date: ${new Date().toLocaleString()}`,
+  const L = [`LEVEL REPORT - ${l.name}`, (j.quick ? 'Job: none' : `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}`), `Date: ${new Date().toLocaleString()}`,
     `Run: ${l.kind === 'loop' ? 'Closed loop' : 'Benchmark to benchmark'}, ${r.setups} setups, length ${Number.isFinite(r.length) ? r.length + ' ' + u : 'not given'}`, ''];
   L.push(`Sum BS ${fx(r.arithmetic.sumBS)}  Sum FS ${fx(r.arithmetic.sumFS)}  Difference ${fxs(r.arithmetic.diff)}  Arithmetic check: ${r.arithmetic.ok ? 'OK' : 'FAILED'}`);
   if (Number.isFinite(r.misclosure)) L.push(`Misclosure ${fxs(r.misclosure)} ${u}   Allowable ${Number.isFinite(r.allowable) ? '±' + fx(r.allowable) + ' ' + u + ' (' + (ORDERS[l.order] || ORDERS.third).label + ')' : 'not computed'}${r.pass == null ? '' : r.pass ? '   PASS' : '   FAIL'}`);
@@ -754,9 +757,19 @@ $main.addEventListener('click', async (e) => {
   }
 
   switch (btn.dataset.act) {
+    case 'name-quick': {
+      // Move everything in the default workspace into a new named job
+      const name = val('job-name'), num2 = val('job-client');
+      if (!name && !num2) { toast('Type a job name or number'); document.getElementById('job-name')?.focus(); break; }
+      const nj = store.newJob(name || num2);
+      nj.client = name ? num2 : '';
+      for (const k of ['units', 'dirMode', 'secDecimals', 'coordDecimals', 'points', 'traverses', 'levels']) nj[k] = quick[k];
+      quick.points = []; quick.traverses = []; quick.levels = [];
+      data.jobs.splice(1, 0, nj); ui.jobId = nj.id; persist(true); viewJob(); toast(`Saved as ${nj.name}`); break;
+    }
     case 'new-job': {
-      const nj = store.newJob(`Job ${data.jobs.filter((x) => !x.example).length + 1}`);
-      data.jobs.unshift(nj); ui.jobId = nj.id; persist(true); go('job'); break;
+      const nj = store.newJob(`Job ${data.jobs.filter((x) => !x.example && !x.quick).length + 1}`);
+      data.jobs.splice(1, 0, nj); ui.jobId = nj.id; persist(true); go('job'); break;
     }
     case 'open-job': ui.jobId = btn.dataset.id; go('job'); break;
     case 'backup': offerFile(`survey-buddy-backup-${new Date().toISOString().slice(0, 10)}.json`, store.exportJSON({ jobs: data.jobs }), 'application/json'); break;
@@ -768,7 +781,7 @@ $main.addEventListener('click', async (e) => {
     case 'open-trav': ui.travId = btn.dataset.id; go('traverse'); break;
     case 'ask-del-job':
       document.getElementById('del-job').innerHTML = `<span class="row"><span class="small">Delete "${esc(j.name)}"?</span><button class="primary" data-act="del-job">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
-    case 'del-job': data.jobs = data.jobs.filter((x) => x.id !== j.id); ui.jobId = null; persist(true); go('jobs'); break;
+    case 'del-job': data.jobs = data.jobs.filter((x) => x.id !== j.id); ui.jobId = quick.id; persist(true); go('job'); break;
     case 'cancel': render(); break;
     case 'add-row': {
       const last = t.rows[t.rows.length - 1];
