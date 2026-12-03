@@ -589,7 +589,7 @@ function levelReportText() {
 // ---------- sewer measure downs ----------
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const MATERIALS = ['PVC', 'RCP', 'VCP', 'DIP', 'CIP', 'HDPE', 'CMP', 'ACP', 'Brick', 'Other'];
-const STYPES = [['MH', 'Manhole'], ['CB', 'Catch basin'], ['IN', 'Inlet'], ['BH', 'Beehive'], ['CO', 'Cleanout'], ['EW', 'Outfall / end section'], ['OT', 'Other']];
+const STYPES = [['MH', 'Manhole'], ['CB', 'Catch basin'], ['IN', 'Inlet'], ['BH', 'Beehive'], ['EW', 'Outfall / end section'], ['OT', 'Other']];
 const pointZ = (j, name) => { const p = j.points.find((q) => String(q.name).trim().toUpperCase() === String(name).trim().toUpperCase()); return p && p.z !== '' && p.z != null ? Number(p.z) : NaN; };
 const pointDist = (j) => (a, b) => {
   const pa = j.points.find((q) => String(q.name).trim().toUpperCase() === String(a).trim().toUpperCase());
