@@ -630,9 +630,9 @@ function viewSewer() {
           <label>Notes<input id="st${si}-notes" data-st="${si}" data-f="notes" value="${esc(st.notes)}" placeholder="Condition, cover"></label>
         </div>
         <div class="scroll"><table class="entry">
-          <thead><tr><th>Dir</th><th>Measure down</th><th class="n">Invert</th><th>Size (in)</th><th>Material</th><th>To structure</th><th>Length</th><th></th></tr></thead>
+          <thead><tr><th>Direction <span class="hint" style="text-transform:none;letter-spacing:0">optional</span></th><th>Measure down</th><th class="n">Invert</th><th>Size (in)</th><th>Material</th><th>To structure</th><th>Length</th><th></th></tr></thead>
           <tbody>${st.pipes.map((p, pi) => `<tr>
-            <td><select id="p${si}-${pi}-dir" data-st="${si}" data-p="${pi}" data-f="dir" style="min-width:70px"><option value=""></option>${DIRS.map((d) => `<option ${p.dir === d ? 'selected' : ''}>${d}</option>`).join('')}</select></td>
+            <td><select id="p${si}-${pi}-dir" data-st="${si}" data-p="${pi}" data-f="dir" style="min-width:96px"><option value="">—</option>${DIRS.map((d) => `<option ${p.dir === d ? 'selected' : ''}>${d}</option>`).join('')}</select></td>
             <td><input id="p${si}-${pi}-md" class="w-dist" style="min-width:90px;width:90px" data-st="${si}" data-p="${pi}" data-f="md" value="${esc(p.md)}"></td>
             <td class="n" id="inv-${si}-${pi}">—</td>
             <td><input id="p${si}-${pi}-size" inputmode="decimal" data-st="${si}" data-p="${pi}" data-f="size" value="${esc(p.size)}" style="width:70px"></td>
@@ -688,7 +688,7 @@ function renderSewerResults() {
       <tbody>${reduced.map((r, si) => `<tr>
         <td class="t"><b>${esc(r.name)}</b> <span class="small muted">${esc(x.structures[si].type)}</span></td>
         <td class="n">${fx(r.rim, d)}</td><td class="n">${Number.isFinite(r.depth) ? fx(r.depth, d) : '—'}</td>
-        <td>${r.pipes.filter((p) => Number.isFinite(p.invert)).map((p) => `${esc(p.dir || '?')} ${fx(p.invert, d)}`).join(' · ') || '—'}</td></tr>`).join('')}</tbody>
+        <td>${r.pipes.filter((p) => Number.isFinite(p.invert)).map((p) => `${p.dir ? esc(p.dir) + " " : ""}${fx(p.invert, d)}`).join(' · ') || '—'}</td></tr>`).join('')}</tbody>
     </table></div>
     <div class="row no-print">
       <button data-act="sew-csv">${inFrame ? 'Get' : 'Download'} CSV</button>
