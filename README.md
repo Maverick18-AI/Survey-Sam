@@ -14,6 +14,3 @@ Angles can be typed as `45.3015` (DDD.MMSS), `45 30 15` or `45°30'15"`, and bea
 ```
 node --test tests/*.test.mjs
 ```
-
-## Coming next
-Field notes, control ties and site photos.

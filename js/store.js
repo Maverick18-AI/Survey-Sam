@@ -46,6 +46,9 @@ export function newJob(name = 'New job') {
     traverses: [],
     levels: [],
     sewers: [],
+    notes: [],            // field notes { id, time, text, tag }
+    ties: [],             // control points with ties
+    photos: [],           // photo info; the pictures live in IndexedDB
     example: false,
   };
 }
@@ -93,6 +96,9 @@ export function newSewer(name = 'Sewer sheet 1') {
   return { id: uid(), name, system: 'sanitary', structures: [newStructure('MH-1')] };
 }
 
+export const newTie = () => ({ object: '', dist: '', dir: '' });
+export const newControl = (name = 'CP-1') => ({ id: uid(), name, mark: 'Mag nail', n: '', e: '', z: '', location: '', notes: '', ties: [newTie(), newTie(), newTie()] });
+
 /** An example job so the app opens showing what it does. Clearly named as an example. */
 export function exampleJob() {
   const job = newJob('Example: Lot 14 boundary');
@@ -139,6 +145,22 @@ export function exampleJob() {
       ] },
   ];
   job.sewers.push(sw);
+  const cp = newControl('100');
+  Object.assign(cp, { mark: 'Mag nail', n: '5250.250', e: '4880.100', z: '104.12', location: 'East edge of asphalt drive, 40 ft south of mailbox',
+    ties: [
+      { object: 'Fire hydrant, center of bonnet', dist: '18.42', dir: 'N 32 15 E' },
+      { object: 'Utility pole #4471, face', dist: '27.06', dir: 'S 61 40 E' },
+      { object: 'Mailbox post, center', dist: '40.15', dir: 'N' },
+    ] });
+  job.ties.push(cp);
+  const t0 = new Date(); t0.setHours(7, 45, 0, 0);
+  const at = (min) => new Date(t0.getTime() + min * 60000).toISOString();
+  job.notes.push(
+    { id: uid(), time: at(0), tag: 'Weather', text: 'Clear, 38F, light wind from NW' },
+    { id: uid(), time: at(2), tag: 'Crew', text: 'Party chief + rod. Total station and digital level' },
+    { id: uid(), time: at(35), tag: 'Found', text: 'Iron pipe at point 1, 1" OD, 0.3 ft below grade' },
+    { id: uid(), time: at(80), tag: 'Set', text: 'Mag nail CP 100 in drive, tied out (see control ties)' },
+  );
   job.points.push(
     { name: '1', n: 5000, e: 5000, z: 102.45, desc: 'IRON PIPE FND' },
     { name: '100', n: 5250.25, e: 4880.1, z: 104.12, desc: 'CTRL MAG NAIL' },

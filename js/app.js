@@ -5,6 +5,8 @@ import {
 } from './angles.js';
 import { computeLevel, LevelError, ORDERS } from './level.js';
 import { computeStructure, pipeRuns, feetInches, parseMeasure } from './sewer.js';
+import { NOTE_CHIPS, notesToText, tieGeometry, tieSheetText, parseTieDirection } from './notes.js';
+import * as photos from './photos.js';
 import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist } from './cogo.js';
 
 // ---------- state ----------
@@ -26,8 +28,9 @@ const job = () => data.jobs.find((j) => j.id === ui.jobId);
 const trav = () => job()?.traverses.find((t) => t.id === ui.travId);
 const lev = () => job()?.levels?.find((l) => l.id === ui.levId);
 const sew = () => job()?.sewers?.find((x) => x.id === ui.sewId);
+const cpt2 = () => job()?.ties?.find((x) => x.id === ui.tieId);
 // Jobs saved before level runs existed
-data.jobs.forEach((j) => { if (!Array.isArray(j.levels)) j.levels = []; if (!Array.isArray(j.sewers)) j.sewers = []; });
+data.jobs.forEach((j) => { if (!Array.isArray(j.levels)) j.levels = []; if (!Array.isArray(j.sewers)) j.sewers = []; for (const k of ['notes', 'ties', 'photos']) if (!Array.isArray(j[k])) j[k] = []; });
 
 let saveTimer = null;
 function persist(now = false) {
@@ -109,12 +112,15 @@ const icons = {
   pts: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3v22M3 14h22" stroke="currentColor" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
   level: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 20h22" stroke="currentColor" stroke-width="2"/><path d="M8 20V9M20 20V6" stroke="currentColor" stroke-width="2"/><path d="M5 9h6M17 6h6" stroke="currentColor" stroke-width="2"/><path d="M8 13 L20 10" stroke="currentColor" stroke-width="2" stroke-dasharray="2 2"/></svg>`,
   sewer: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7v14h8V7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2 21h8M18 23h8" stroke="currentColor" stroke-width="3"/><path d="M14 11v7" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/></svg>`,
+  notes: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="6" y="3" width="16" height="22" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9h8M10 13h8M10 17h5" stroke="currentColor" stroke-width="2"/></svg>`,
+  ties: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M14 14 L5 6M14 14 L25 9M14 14 L9 25" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2"/><circle cx="5" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="23" y="7" width="4" height="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 25h4" stroke="currentColor" stroke-width="2"/></svg>`,
+  photo: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="7" width="22" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="14" cy="15" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7l2-3h4l2 3" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
   soon: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="5" y="4" width="18" height="21" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 10h10M9 15h10M9 20h6" stroke="currentColor" stroke-width="2"/></svg>`,
 };
 document.getElementById('logo').innerHTML = icons.logo;
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'cogo', 'points'];
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -133,7 +139,7 @@ function render() {
   const crumbs = [];
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, cogo: viewCogo, points: viewPoints })[v]();
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Buddy` : 'Survey Buddy';
 }
 
@@ -158,7 +164,7 @@ function viewJobs() {
     </div>
     <div class="panel stack">
       <h3>Back up and restore</h3>
-      <p class="small muted" style="margin:0">Jobs are saved in this browser on this device. Back them up to keep a copy or move them to another phone or computer.</p>
+      <p class="small muted" style="margin:0">Jobs are saved in this browser on this device. Back them up to keep a copy or move them to another phone or computer. Photos are not in the backup file, so save the ones you need from Site photos.</p>
       <div class="row">
         <button data-act="backup">Back up all jobs</button>
         <label class="btn" style="flex-direction:row;color:var(--ink);font-size:1rem">Restore from a backup file<input id="restore-file" type="file" accept=".json,application/json" hidden></label>
@@ -196,8 +202,11 @@ function viewJob() {
       ${tool('new-sew', '', icons.sewer, 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow')}
       ${tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angle converter')}
       ${tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import or export CSV`)}
+      ${tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`)}
+      ${tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`)}
+      ${tool('nav', 'photos', icons.photo, 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`)}
     </div>
-    <p class="small muted" style="margin:0">Coming next: field notes, control ties and site photos.</p>
+
 
     <div class="panel row" style="gap:20px">
       <div class="stack" style="gap:4px"><span class="eyebrow">Units</span>${seg('units', j.units, [['ft', 'Feet'], ['m', 'Meters']])}</div>
@@ -709,6 +718,246 @@ function sewerReportText() {
 }
 const has = (v) => v != null && String(v).trim() !== '';
 
+
+// ---------- field notes ----------
+function viewNotes() {
+  const j = job();
+  const sorted = [...j.notes].sort((a, b) => String(b.time).localeCompare(String(a.time)));
+  let day = '';
+  const items = sorted.map((n) => {
+    const d = new Date(n.time);
+    const head = d.toDateString() !== day ? (day = d.toDateString(), `<h3 style="margin-top:8px">${d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>`) : '';
+    return `${head}<div class="note" data-id="${n.id}">
+      <span class="note-time">${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
+      <div class="note-body">${n.tag ? `<span class="tag">${esc(n.tag)}</span> ` : ''}<span class="note-text">${esc(n.text).replace(/\n/g, '<br>')}</span></div>
+      <span class="row" style="gap:4px;flex-wrap:nowrap"><button class="ghost icon-btn" data-act="edit-note" data-id="${n.id}" aria-label="Edit note">✎</button><button class="ghost icon-btn" data-act="del-note" data-id="${n.id}" aria-label="Delete note">✕</button></span>
+    </div>`;
+  }).join('');
+  $main.innerHTML = `
+  <div class="stack" style="max-width:760px">
+    <div><div class="eyebrow">Field notes</div><h1>Notes</h1></div>
+    <div class="panel stack" style="gap:10px">
+      <div class="row" style="gap:6px">${NOTE_CHIPS.map((c) => `<button type="button" class="chip" data-act="note-chip" data-tag="${c}" aria-pressed="${ui.noteTag === c}">${c}</button>`).join('')}</div>
+      <textarea id="note-text" placeholder="What happened? The time is added for you." style="min-height:90px;font-family:var(--f-body);font-size:16px">${esc(ui.noteDraft || '')}</textarea>
+      <div class="row between"><span class="small muted">${ui.noteTag ? `Tag: <b>${esc(ui.noteTag)}</b>` : 'Tap a button above to tag the note'}</span><button class="primary" data-act="add-note">Add note</button></div>
+    </div>
+    <div class="stack" style="gap:6px">${items || '<p class="muted">No notes yet. Your first one will show here with the time.</p>'}</div>
+    ${j.notes.length ? `<details class="panel no-print"><summary class="small"><b>Notes and report</b></summary>
+      <div class="row" style="margin-top:8px"><button data-act="copy-notes">Copy all notes</button><button data-act="notes-file">${inFrame ? 'Get' : 'Download'} as text</button></div></details>` : ''}
+  </div>`;
+}
+
+// ---------- control ties ----------
+const MARKS = ['Mag nail', 'PK nail', 'Iron rod', 'Iron pipe', 'Rebar with cap', 'Chiseled X', 'Brass disk', 'Hub and tack', 'Spike', 'Other'];
+function viewTies() {
+  const j = job();
+  if (!cpt2() && j.ties.length) ui.tieId = j.ties[0].id;
+  const cp = cpt2();
+  const list = `<div class="row" style="gap:6px">${j.ties.map((c) => `<button class="chip" data-act="open-tie" data-id="${c.id}" aria-pressed="${c.id === ui.tieId}">${esc(c.name || 'Unnamed')}</button>`).join('')}<button class="chip" data-act="new-tie">+ New point</button></div>`;
+  if (!cp) {
+    $main.innerHTML = `<div class="stack"><div><div class="eyebrow">Control ties</div><h1>Control ties</h1></div>${list}<p class="muted">Add a control point to record its mark, location and ties to nearby objects.</p></div>`;
+    return;
+  }
+  $main.innerHTML = `
+  <div class="split">
+    <div class="stack">
+      <div><div class="eyebrow">Control ties</div><h1>Point ${esc(cp.name)}</h1></div>
+      ${list}
+      <div class="panel stack">
+        <div class="grid3">
+          <label>Point #<input id="cp-name" data-cp="name" list="pt-list" value="${esc(cp.name)}"></label>
+          <label style="grid-column: span 2">Mark<select id="cp-mark" data-cp="mark">${MARKS.map((m) => `<option ${cp.mark === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+          <label>Northing<input id="cp-n" class="num" inputmode="decimal" data-cp="n" value="${esc(cp.n)}" placeholder="optional"></label>
+          <label>Easting<input id="cp-e" class="num" inputmode="decimal" data-cp="e" value="${esc(cp.e)}" placeholder="optional"></label>
+          <label>Elevation<input id="cp-z" class="num" inputmode="decimal" data-cp="z" value="${esc(cp.z)}" placeholder="optional"></label>
+        </div>
+        <label>Location<input id="cp-loc" data-cp="location" value="${esc(cp.location)}" placeholder="e.g. NE corner of curb inlet, 3 ft off edge of pavement"></label>
+        <datalist id="pt-list">${j.points.map((p) => `<option value="${esc(p.name)}">${esc(p.desc || '')}</option>`).join('')}</datalist>
+        <p class="hint" style="margin:0">Type a saved point number to fill its coordinates.</p>
+      </div>
+      <div class="panel stack">
+        <div class="row between"><h3>Ties</h3><span class="small muted">Distances in ${unit(j)}</span></div>
+        <div class="scroll"><table class="entry">
+          <thead><tr><th>Object</th><th>Distance</th><th>Direction</th><th></th></tr></thead>
+          <tbody>${cp.ties.map((t, i) => `<tr>
+            <td><input id="tie${i}-obj" data-tie="${i}" data-f="object" value="${esc(t.object)}" placeholder="Hydrant, pole" style="min-width:120px"></td>
+            <td><input id="tie${i}-d" class="num" style="width:78px" inputmode="decimal" data-tie="${i}" data-f="dist" value="${esc(t.dist)}"></td>
+            <td><input id="tie${i}-dir" class="num" style="width:112px" data-tie="${i}" data-f="dir" value="${esc(t.dir)}" placeholder="NE or ${dirHint(j)}" autocapitalize="characters"></td>
+            <td><button class="ghost icon-btn" data-act="del-tie-row" data-i="${i}" aria-label="Remove tie">✕</button></td></tr>`).join('')}</tbody>
+        </table></div>
+        <div class="row"><button data-act="add-tie-row">+ Tie</button></div>
+        <p class="hint" style="margin:0">Direction is optional. Use a bearing or azimuth from the point, or a rough one like NE. The sketch draws ties to scale.</p>
+        <label>Notes<input id="cp-notes" data-cp="notes" value="${esc(cp.notes)}"></label>
+      </div>
+      <div class="row no-print"><button class="danger ghost" data-act="ask-del-tie">Delete point</button></div>
+    </div>
+    <div class="sticky" id="results"></div>
+  </div>`;
+  renderTieResults();
+}
+
+function renderTieResults() {
+  const j = job(), cp = cpt2();
+  const el = document.getElementById('results');
+  if (!el || !cp) return;
+  document.querySelectorAll('[data-tie]').forEach((inp) => {
+    const v = inp.value.trim();
+    if (inp.dataset.f === 'dist') inp.setAttribute('aria-invalid', !!v && !(Number(v) > 0));
+    if (inp.dataset.f === 'dir') inp.setAttribute('aria-invalid', !!v && !Number.isFinite(parseTieDirection(v).az));
+  });
+  const g = tieGeometry(cp.ties);
+  const tagged = j.photos.filter((ph) => ph.tag && ph.tag.trim().toUpperCase() === String(cp.name).trim().toUpperCase());
+  el.innerHTML = `
+  <div class="panel stack">
+    <h3>Sketch</h3>
+    ${tieSketch(cp, g)}
+    ${g.some((t) => t.guessed) ? '<p class="hint" style="margin:0">Dashed ties have no direction, so they are placed around the point.</p>' : ''}
+    <h3>Tie sheet</h3>
+    <pre class="sheet">${esc(tieSheetText(cp, { units: unit(j), dirMode: j.dirMode, jobLine: j.quick ? '' : `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}` }))}</pre>
+    ${tagged.length ? `<h3>Photos</h3><div class="thumbs">${tagged.map((ph) => `<button class="thumb" data-act="view-photo" data-id="${ph.id}"><img data-thumb="${ph.id}" alt="${esc(ph.caption || 'Photo')}"></button>`).join('')}</div>` : ''}
+    <div class="row no-print">
+      ${Number.isFinite(num(cp.n)) && Number.isFinite(num(cp.e)) ? '<button class="primary" data-act="tie-save-pt">Save as point</button>' : ''}
+      <button data-act="nav" data-view="photos" data-tagto="${esc(cp.name)}">Add photo</button>
+    </div>
+    <details class="no-print"><summary class="small"><b>Notes and report</b></summary>
+      <div class="row" style="margin-top:8px"><button data-act="copy-tie">Copy tie sheet</button>${inFrame ? '' : '<button data-act="print">Print</button>'}</div></details>
+  </div>`;
+  loadThumbs(el);
+}
+
+function tieSketch(cp, g) {
+  const W = 360, H = 300, c = { x: W / 2, y: H / 2 };
+  const maxD = Math.max(1, ...g.map((t) => t.distValue));
+  const sc = (Math.min(W, H) / 2 - 46) / maxD;
+  const X = (e) => c.x + e * sc, Y = (n) => c.y - n * sc;
+  const lines = g.map((t) => {
+    const x = X(t.e), y = Y(t.n);
+    const mx = (c.x + x) / 2, my = (c.y + y) / 2;
+    const anchor = x < c.x - 4 ? 'end' : x > c.x + 4 ? 'start' : 'middle';
+    return `<line x1="${c.x}" y1="${c.y}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--accent)" stroke-width="2" ${t.guessed || t.approx ? 'stroke-dasharray="5 4"' : ''}/>
+      <rect x="${(x - 5).toFixed(1)}" y="${(y - 5).toFixed(1)}" width="10" height="10" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
+      <text x="${(x + (anchor === 'end' ? -9 : anchor === 'start' ? 9 : 0)).toFixed(1)}" y="${(y + (y < c.y ? -9 : 18)).toFixed(1)}" text-anchor="${anchor}" font-size="12" font-family="var(--f-body)" fill="var(--ink)">${esc((t.object || 'Object').slice(0, 26))}</text>
+      <text x="${mx.toFixed(1)}" y="${(my - 5).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--f-data)" fill="var(--accent)" paint-order="stroke" stroke="var(--surface-2)" stroke-width="4">${t.distValue.toFixed(2)}</text>`;
+  }).join('');
+  return `<svg class="sketch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sketch of ties from point ${esc(cp.name)}">
+    ${lines}
+    <circle cx="${c.x}" cy="${c.y}" r="7" fill="var(--ink)"/><circle cx="${c.x}" cy="${c.y}" r="2.5" fill="var(--accent)"/>
+    <text x="${c.x + 10}" y="${c.y + 18}" font-size="13" font-weight="700" font-family="var(--f-data)" fill="var(--ink)">${esc(cp.name)}</text>
+    <g transform="translate(${W - 22},24)"><path d="M0,-14 L6,6 L0,2 L-6,6 Z" fill="var(--muted)"/><text y="20" text-anchor="middle" font-size="12" font-weight="700" fill="var(--muted)" font-family="var(--f-body)">N</text></g>
+    ${g.length ? '' : `<text x="${c.x}" y="${H - 20}" text-anchor="middle" font-size="13" fill="var(--muted)" font-family="var(--f-body)">Add a tie with a distance to draw it</text>`}
+  </svg>`;
+}
+
+// ---------- site photos ----------
+const thumbUrls = new Map();
+async function loadThumbs(root = document) {
+  for (const img of root.querySelectorAll('img[data-thumb]')) {
+    const id = img.dataset.thumb;
+    if (!thumbUrls.has(id)) {
+      try { const rec = await photos.getPhoto(id); if (rec?.thumb) thumbUrls.set(id, URL.createObjectURL(rec.thumb)); } catch {}
+    }
+    if (thumbUrls.has(id)) img.src = thumbUrls.get(id);
+    else img.replaceWith(Object.assign(document.createElement('span'), { className: 'small muted', textContent: 'Not on this device' }));
+  }
+}
+function tagNames(j) {
+  const set = new Set();
+  j.ties.forEach((c) => c.name && set.add(c.name));
+  j.sewers.forEach((x) => x.structures.forEach((st) => st.name && set.add(st.name)));
+  j.points.forEach((p) => p.name && set.add(String(p.name)));
+  return [...set];
+}
+function viewPhotos() {
+  const j = job();
+  const filter = ui.photoFilter || '';
+  const shown = [...j.photos].reverse().filter((ph) => !filter || (ph.tag || '').toUpperCase() === filter.toUpperCase());
+  const tags = [...new Set(j.photos.map((ph) => ph.tag).filter(Boolean))];
+  $main.innerHTML = `
+  <div class="stack">
+    <div><div class="eyebrow">Site photos</div><h1>Photos</h1></div>
+    <div class="panel stack" style="gap:10px">
+      <div class="grid2">
+        <label>Tag new photos with <span class="hint">Point, structure or control point</span><input id="ph-tag" list="tag-list" value="${esc(ui.photoTag || '')}" placeholder="optional, e.g. MH-7"></label>
+        <label>Caption for new photos<input id="ph-cap" value="${esc(ui.photoCap || '')}" placeholder="optional"></label>
+      </div>
+      <datalist id="tag-list">${tagNames(j).map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+      <div class="row">
+        <label class="btn primary" style="flex-direction:row;font-size:1rem;color:var(--accent-ink)">Take photo<input id="ph-camera" type="file" accept="image/*" capture="environment" hidden></label>
+        <label class="btn" style="flex-direction:row;font-size:1rem;color:var(--ink)">Choose photos<input id="ph-pick" type="file" accept="image/*" multiple hidden></label>
+        <span class="small muted" id="ph-status"></span>
+      </div>
+      <p class="hint" style="margin:0">Photos are made smaller and kept on this device. They are not in the job backup file, so save any you need to keep.</p>
+    </div>
+    ${tags.length ? `<div class="row" style="gap:6px"><button class="chip" data-act="ph-filter" data-tag="" aria-pressed="${!filter}">All</button>${tags.map((t) => `<button class="chip" data-act="ph-filter" data-tag="${esc(t)}" aria-pressed="${filter.toUpperCase() === t.toUpperCase()}">${esc(t)}</button>`).join('')}</div>` : ''}
+    ${shown.length ? `<div class="gallery">${shown.map((ph) => `<button class="tile" data-act="view-photo" data-id="${ph.id}">
+        <img data-thumb="${ph.id}" alt="${esc(ph.caption || 'Site photo')}">
+        <span class="cap">${ph.tag ? `<b>${esc(ph.tag)}</b> ` : ''}${esc(ph.caption || '')}<br><span class="muted">${new Date(ph.time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></span>
+      </button>`).join('')}</div>` : '<p class="muted">No photos yet. Take one or choose some from your phone.</p>'}
+  </div>`;
+  loadThumbs($main);
+}
+
+async function addPhotos(files) {
+  const j = job();
+  const status = document.getElementById('ph-status');
+  let n = 0;
+  for (const f of files) {
+    try {
+      if (status) status.textContent = `Saving ${n + 1} of ${files.length}…`;
+      const { blob, thumb, w, h } = await photos.shrink(f);
+      const id = store.uid();
+      await photos.putPhoto(id, { blob, thumb });
+      j.photos.push({ id, time: new Date(f.lastModified || Date.now()).toISOString(), tag: (ui.photoTag || '').trim(), caption: (ui.photoCap || '').trim(), w, h, name: f.name });
+      n++;
+    } catch (e) { toast(e.message || 'A photo could not be saved'); }
+  }
+  persist(true);
+  viewPhotos();
+  if (n) toast(`${n} photo${n === 1 ? '' : 's'} saved`);
+}
+
+async function showPhoto(id) {
+  const j = job(), ph = j.photos.find((x) => x.id === id);
+  if (!ph) return;
+  let url = '';
+  try { const rec = await photos.getPhoto(id); if (rec?.blob) url = URL.createObjectURL(rec.blob); } catch {}
+  const wrap = document.createElement('div');
+  wrap.className = 'viewer';
+  wrap.innerHTML = `<div class="panel stack" style="width:min(900px,100%);max-height:94vh;overflow:auto">
+    <div class="row between"><h3>${esc(ph.tag || 'Photo')}</h3><button class="ghost icon-btn" data-x aria-label="Close">✕</button></div>
+    ${url ? `<img src="${url}" alt="${esc(ph.caption || 'Site photo')}" style="width:100%;border-radius:8px">` : '<p class="muted">This photo is not stored on this device.</p>'}
+    <div class="grid2">
+      <label>Tag<input id="pv-tag" list="tag-list2" value="${esc(ph.tag || '')}"></label>
+      <label>Caption<input id="pv-cap" value="${esc(ph.caption || '')}"></label>
+    </div>
+    <datalist id="tag-list2">${tagNames(j).map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+    <p class="small muted" style="margin:0">${new Date(ph.time).toLocaleString()} · ${ph.w}×${ph.h}</p>
+    <div class="row"><button class="primary" data-save>Save changes</button>${url && !inFrame ? '<button data-dl>Save to device</button>' : ''}<span class="spacer"></span><button class="danger" data-del>Delete photo</button></div>
+  </div>`;
+  document.body.appendChild(wrap);
+  const close = () => { wrap.remove(); if (url) URL.revokeObjectURL(url); };
+  wrap.addEventListener('click', async (e) => {
+    if (e.target === wrap || e.target.closest('[data-x]')) close();
+    if (e.target.closest('[data-save]')) {
+      ph.tag = wrap.querySelector('#pv-tag').value.trim(); ph.caption = wrap.querySelector('#pv-cap').value.trim();
+      persist(true); close(); render(); toast('Saved');
+    }
+    if (e.target.closest('[data-dl]')) {
+      const a = Object.assign(document.createElement('a'), { href: url, download: `${(ph.tag || 'photo').replace(/[^\w-]+/g, '_')}_${ph.time.slice(0, 10)}.jpg` });
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+    if (e.target.closest('[data-del]')) {
+      const b = e.target.closest('[data-del]');
+      if (b.dataset.sure) {
+        j.photos = j.photos.filter((x) => x.id !== id);
+        photos.deletePhoto(id).catch(() => {});
+        thumbUrls.delete(id);
+        persist(true); close(); render(); toast('Photo deleted');
+      } else { b.dataset.sure = '1'; b.textContent = 'Tap again to delete'; }
+    }
+  });
+}
+
 // ---------- COGO ----------
 function pointFields(id, label) {
   const j = job(), c = ui.cogo || {};
@@ -903,8 +1152,8 @@ $main.addEventListener('click', async (e) => {
       if (!name && !num2) { toast('Type a job name or number'); document.getElementById('job-name')?.focus(); break; }
       const nj = store.newJob(name || num2);
       nj.client = name ? num2 : '';
-      for (const k of ['units', 'dirMode', 'secDecimals', 'coordDecimals', 'points', 'traverses', 'levels', 'sewers']) nj[k] = quick[k];
-      quick.points = []; quick.traverses = []; quick.levels = []; quick.sewers = [];
+      for (const k of ['units', 'dirMode', 'secDecimals', 'coordDecimals', 'points', 'traverses', 'levels', 'sewers', 'notes', 'ties', 'photos']) nj[k] = quick[k];
+      for (const k of ['points', 'traverses', 'levels', 'sewers', 'notes', 'ties', 'photos']) quick[k] = [];
       data.jobs.splice(1, 0, nj); ui.jobId = nj.id; persist(true); viewJob(); toast(`Saved as ${nj.name}`); break;
     }
     case 'new-job': {
@@ -913,7 +1162,7 @@ $main.addEventListener('click', async (e) => {
     }
     case 'open-job': ui.jobId = btn.dataset.id; go('job'); break;
     case 'backup': offerFile(`survey-buddy-backup-${new Date().toISOString().slice(0, 10)}.json`, store.exportJSON({ jobs: data.jobs }), 'application/json'); break;
-    case 'nav': go(btn.dataset.view); break;
+    case 'nav': if (btn.dataset.tagto != null) ui.photoTag = btn.dataset.tagto; go(btn.dataset.view); break;
     case 'new-trav': {
       const nt = store.newTraverse(`Traverse ${j.traverses.length + 1}`);
       j.traverses.push(nt); ui.travId = nt.id; persist(true); go('traverse'); break;
@@ -921,7 +1170,7 @@ $main.addEventListener('click', async (e) => {
     case 'open-trav': ui.travId = btn.dataset.id; go('traverse'); break;
     case 'ask-del-job':
       document.getElementById('del-job').innerHTML = `<span class="row"><span class="small">Delete "${esc(j.name)}"?</span><button class="primary" data-act="del-job">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
-    case 'del-job': data.jobs = data.jobs.filter((x) => x.id !== j.id); ui.jobId = quick.id; persist(true); go('job'); break;
+    case 'del-job': j.photos.forEach((ph) => photos.deletePhoto(ph.id).catch(() => {})); data.jobs = data.jobs.filter((x) => x.id !== j.id); ui.jobId = quick.id; persist(true); go('job'); break;
     case 'cancel': render(); break;
     case 'add-row': {
       const last = t.rows[t.rows.length - 1];
@@ -1003,6 +1252,49 @@ $main.addEventListener('click', async (e) => {
       reduced.forEach((r, si) => r.pipes.forEach((p) => rows.push([r.name, sew().structures[si].type, Number.isFinite(r.rim) ? r.rim.toFixed(3) : '', p.dir, p.size, p.material, Number.isFinite(p.mdValue) ? p.mdValue.toFixed(3) : '', Number.isFinite(p.invert) ? p.invert.toFixed(3) : '', p.to, p.notes].map(q).join(','))));
       offerFile(`${sew().name.replace(/[^\w-]+/g, '_')}.csv`, rows.join('\n'), 'text/csv'); break;
     }
+    case 'note-chip': {
+      ui.noteTag = ui.noteTag === btn.dataset.tag ? '' : btn.dataset.tag;
+      const ta = document.getElementById('note-text');
+      ui.noteDraft = ta?.value || '';
+      persist(); viewNotes();
+      const t2 = document.getElementById('note-text'); t2?.focus(); t2?.setSelectionRange(t2.value.length, t2.value.length);
+      break;
+    }
+    case 'add-note': addNote(); break;
+    case 'edit-note': {
+      const n = j.notes.find((x) => x.id === btn.dataset.id);
+      const box = btn.closest('.note');
+      box.querySelector('.note-body').innerHTML = `<textarea id="edit-${n.id}" style="min-height:70px;font-family:var(--f-body);font-size:16px">${esc(n.text)}</textarea><div class="row" style="margin-top:6px"><button class="primary" data-act="save-note" data-id="${n.id}">Save</button><button data-act="cancel">Cancel</button></div>`;
+      document.getElementById(`edit-${n.id}`).focus();
+      break;
+    }
+    case 'save-note': { const n = j.notes.find((x) => x.id === btn.dataset.id); n.text = val(`edit-${n.id}`); persist(true); viewNotes(); break; }
+    case 'del-note': {
+      if (btn.dataset.sure) { j.notes = j.notes.filter((x) => x.id !== btn.dataset.id); persist(true); viewNotes(); }
+      else { btn.dataset.sure = '1'; btn.textContent = 'Delete?'; btn.classList.add('danger'); }
+      break;
+    }
+    case 'copy-notes': copyText(notesToText(j.notes, j.quick ? 'FIELD NOTES' : `FIELD NOTES - ${j.name}${j.client ? ' (' + j.client + ')' : ''}`), 'Notes copied'); break;
+    case 'notes-file': offerFile(`field_notes_${new Date().toISOString().slice(0, 10)}.txt`, notesToText(j.notes, j.quick ? 'FIELD NOTES' : `FIELD NOTES - ${j.name}`)); break;
+    case 'new-tie': {
+      const m = j.ties.length ? String(j.ties[j.ties.length - 1].name).match(/^(.*?)(\d+)$/) : null;
+      const c = store.newControl(m ? `${m[1]}${+m[2] + 1}` : `CP-${j.ties.length + 1}`);
+      j.ties.push(c); ui.tieId = c.id; persist(true); viewTies(); document.getElementById('cp-name')?.select(); break;
+    }
+    case 'open-tie': ui.tieId = btn.dataset.id; persist(); viewTies(); break;
+    case 'add-tie-row': cpt2().ties.push(store.newTie()); persist(); viewTies(); document.getElementById(`tie${cpt2().ties.length - 1}-obj`)?.focus(); break;
+    case 'del-tie-row': cpt2().ties.splice(+btn.dataset.i, 1); persist(); viewTies(); break;
+    case 'ask-del-tie':
+      btn.outerHTML = `<span class="row"><span class="small">Delete point "${esc(cpt2().name)}"?</span><button class="primary" data-act="del-tie">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
+    case 'del-tie': j.ties = j.ties.filter((x) => x.id !== ui.tieId); ui.tieId = null; persist(true); viewTies(); break;
+    case 'copy-tie': copyText(tieSheetText(cpt2(), { units: unit(j), dirMode: j.dirMode, jobLine: j.quick ? '' : `Job: ${j.name}` }), 'Tie sheet copied'); break;
+    case 'tie-save-pt': {
+      const c = cpt2();
+      const r = upsertPoints([{ name: c.name, n: num(c.n), e: num(c.e), z: c.z === '' ? '' : num(c.z), desc: `CP ${c.mark}`.toUpperCase() }]);
+      toast(r.added ? `Point ${c.name} saved` : `Point ${c.name} updated`); break;
+    }
+    case 'ph-filter': ui.photoFilter = btn.dataset.tag; persist(); viewPhotos(); break;
+    case 'view-photo': showPhoto(btn.dataset.id); break;
     case 'cogo-tab': ui.cogoTab = btn.dataset.tab; persist(); viewCogo(); break;
     case 'cogo-save': {
       const name = String(ui.cogo.newP || '').trim();
@@ -1022,6 +1314,14 @@ $main.addEventListener('click', async (e) => {
     case 'import-pts': importPoints(val('pts-import')); break;
   }
 });
+function addNote() {
+  const j = job();
+  const text = val('note-text');
+  if (!text) { toast('Type a note first'); document.getElementById('note-text')?.focus(); return; }
+  j.notes.push({ id: store.uid(), time: new Date().toISOString(), tag: ui.noteTag || '', text });
+  ui.noteDraft = ''; ui.noteTag = '';
+  persist(true); viewNotes(); toast('Note added');
+}
 const val = (id) => (document.getElementById(id)?.value ?? '').trim();
 
 function importPoints(text) {
@@ -1066,6 +1366,22 @@ $main.addEventListener('input', (e) => {
     lev().rows[+el.dataset.lrow][el.dataset.f] = el.value; persist();
     renderLevelResults(); return;
   }
+  if (el.id === 'note-text') { ui.noteDraft = el.value; persist(); return; }
+  if (el.id === 'ph-tag') { ui.photoTag = el.value; persist(); return; }
+  if (el.id === 'ph-cap') { ui.photoCap = el.value; persist(); return; }
+  if (el.dataset.cp) {
+    const c = cpt2();
+    c[el.dataset.cp] = el.value;
+    if (el.dataset.cp === 'name') {
+      const p = j.points.find((q) => String(q.name) === el.value.trim());
+      if (p) {
+        for (const [k, v] of [['n', p.n], ['e', p.e], ['z', p.z]]) { c[k] = v === '' || v == null ? c[k] : String(v); const inp = document.getElementById(`cp-${k}`); if (inp) inp.value = c[k]; }
+      }
+      const h = document.querySelector('#main h1'); if (h) h.textContent = `Point ${el.value}`;
+    }
+    persist(); renderTieResults(); return;
+  }
+  if (el.dataset.tie) { cpt2().ties[+el.dataset.tie][el.dataset.f] = el.value; persist(); renderTieResults(); return; }
   if (el.dataset.sw) { sew()[el.dataset.sw] = el.value; persist(); return; }
   if (el.dataset.st) {
     const st = sew().structures[+el.dataset.st];
@@ -1106,10 +1422,12 @@ $main.addEventListener('change', (e) => {
     });
   }
   if (el.id === 'pts-file' && el.files?.[0]) el.files[0].text().then(importPoints);
+  if ((el.id === 'ph-camera' || el.id === 'ph-pick') && el.files?.length) addPhotos([...el.files]);
 });
 
 // Enter moves to the next input in the course table, like a data collector
 $main.addEventListener('keydown', (e) => {
+  if (e.target.id === 'note-text' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addNote(); return; }
   if (e.key !== 'Enter' || !e.target.matches('.entry input')) return;
   e.preventDefault();
   const all = [...document.querySelectorAll('.entry input:not([readonly])')];
