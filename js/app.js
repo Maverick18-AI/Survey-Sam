@@ -625,7 +625,7 @@ function viewSewer() {
           <button class="ghost icon-btn" data-act="del-st" data-i="${si}" aria-label="Remove ${esc(st.name)}">✕</button>
         </div>
         <div class="grid3">
-          <label>Rim elev<input id="st${si}-rim" class="num" inputmode="decimal" data-st="${si}" data-f="rim" value="${esc(st.rim)}" placeholder="${Number.isFinite(pz) ? `${pz} (point)` : ''}"></label>
+          <label>Rim elevation <span class="hint">optional</span><input id="st${si}-rim" class="num" inputmode="decimal" data-st="${si}" data-f="rim" value="${esc(st.rim)}" placeholder="${Number.isFinite(pz) ? `${pz} (point)` : ''}"></label>
           <label>Measure down to invert <span class="hint">required</span><input id="st${si}-sump" class="num" data-st="${si}" data-f="sump" value="${esc(st.sump)}"></label>
           <label>Notes<input id="st${si}-notes" data-st="${si}" data-f="notes" value="${esc(st.notes)}" placeholder="i.e. condition"></label>
         </div>
@@ -664,7 +664,7 @@ function renderSewerResults() {
       if (inp) inp.setAttribute('aria-invalid', p.mdBad);
     });
     const sum = document.getElementById(`st-sum-${si}`);
-    if (sum) sum.textContent = r.hasRim ? `Depth ${mdText(j, r.depth)} · low invert ${fx(r.lowInvert, 2)}${r.rimSource === 'point' ? ' · rim from point' : ''}` : 'Enter a rim elevation to get inverts';
+    if (sum) sum.textContent = r.hasRim ? `Depth ${mdText(j, r.depth)} · low invert ${fx(r.lowInvert, 2)}${r.rimSource === 'point' ? ' · rim from point' : ''}` : 'No rim elevation yet. The sheet leaves blanks for the office to fill in.';
   });
   const el = document.getElementById('results');
   if (!el) return;
@@ -704,15 +704,25 @@ function sewerReportText() {
   const { reduced, runs } = reduceSewer();
   const d = j.units === 'm' ? 3 : 2;
   const L = [`SEWER MEASURE DOWN SHEET - ${x.name} (${x.system})`, j.quick ? 'Job: none' : `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}`, `Date: ${new Date().toLocaleString()}`, `Units: ${u}`, ''];
+  const BLANK = '______________';
+  const elev = (v) => (Number.isFinite(v) ? fx(v, d) : BLANK);
+  const typeName = (k) => (STYPES.find(([c]) => c === k) || [k, k])[1];
   reduced.forEach((r, si) => {
     const st = x.structures[si];
-    L.push(`${r.name} (${st.type})  Rim ${fx(r.rim, d)}${r.rimSource === 'point' ? ' (from point)' : ''}${Number.isFinite(r.sumpElev) ? `  Invert ${fx(r.sumpElev, d)}` : ''}${Number.isFinite(r.depth) ? `  Depth ${fx(r.depth, d)}` : ''}${st.notes ? '  ' + st.notes : ''}`);
-    r.pipes.forEach((p) => { if (has(p.md) || has(p.size)) L.push(`   ${(p.dir || '-').padEnd(3)} ${(p.size ? p.size + '"' : '').padEnd(5)} ${(p.material || '').padEnd(6)} MD ${mdText(j, p.mdValue).padEnd(18)} INV ${fx(p.invert, d)}${p.to ? '  to ' + p.to : ''}${p.notes ? '  ' + p.notes : ''}`); });
+    L.push(`${r.name} (${typeName(st.type)})`);
+    L.push(`   Rim elevation: ${Number.isFinite(r.rim) ? fx(r.rim, d) + (r.rimSource === 'point' ? ' (from point)' : '') : BLANK}`);
+    L.push(`   Measure down to invert: ${Number.isFinite(r.sumpMd) ? mdText(j, r.sumpMd) : BLANK}   Invert elevation: ${elev(r.sumpElev)}`);
+    const pipes = r.pipes.filter((p) => has(p.md) || has(p.size) || has(p.material) || has(p.to));
+    if (pipes.length) {
+      L.push(`   Pipes:`);
+      pipes.forEach((p) => L.push(`     ${(p.dir || '').padEnd(3)} ${(p.size ? p.size + '"' : '').padEnd(5)} ${(p.material || '').padEnd(6)} MD ${(Number.isFinite(p.mdValue) ? mdText(j, p.mdValue) : BLANK).padEnd(18)} Invert elevation ${elev(p.invert)}${p.to ? '  to ' + p.to : ''}${p.notes ? '  ' + p.notes : ''}`));
+    }
+    if (st.notes) L.push(`   Notes: ${st.notes}`);
     L.push('');
   });
   if (runs.length) {
     L.push('PIPE RUNS');
-    runs.forEach((r) => L.push(`${r.from} -> ${r.to}  ${r.size ? r.size + '" ' : ''}${r.material}  Up ${fx(r.upInv, d)}  Down ${fx(r.downInv, d)}  L ${Number.isFinite(r.length) ? fx(r.length, 1) : '-'}  S ${Number.isFinite(r.slope) ? (r.slope * 100).toFixed(2) + '%' : '-'}`));
+    runs.forEach((r) => L.push(`${r.from} ${Number.isFinite(r.fall) && !r.flat ? '->' : '-'} ${r.to}  ${r.size ? r.size + '" ' : ''}${r.material}  Up ${elev(r.upInv)}  Down ${elev(r.downInv)}  Length ${Number.isFinite(r.length) ? fx(r.length, 1) : BLANK}  Slope ${Number.isFinite(r.slope) ? (r.slope * 100).toFixed(2) + '%' : BLANK}`));
   }
   return L.join('\n');
 }
