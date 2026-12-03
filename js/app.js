@@ -627,7 +627,7 @@ function viewSewer() {
         <div class="grid3">
           <label>Rim elev<input id="st${si}-rim" class="num" inputmode="decimal" data-st="${si}" data-f="rim" value="${esc(st.rim)}" placeholder="${Number.isFinite(pz) ? `${pz} (point)` : ''}"></label>
           <label>Measure down to invert <span class="hint">required</span><input id="st${si}-sump" class="num" data-st="${si}" data-f="sump" value="${esc(st.sump)}"></label>
-          <label>Notes<input id="st${si}-notes" data-st="${si}" data-f="notes" value="${esc(st.notes)}" placeholder="Condition, buried"></label>
+          <label>Notes<input id="st${si}-notes" data-st="${si}" data-f="notes" value="${esc(st.notes)}" placeholder="i.e. condition"></label>
         </div>
         <div class="scroll"><table class="entry">
           <thead><tr><th>Direction <span class="hint" style="text-transform:none;letter-spacing:0">optional</span></th><th>Measure down</th><th class="n">Invert</th><th>Size (in)</th><th>Material</th><th>To structure</th><th>Length</th><th></th></tr></thead>
