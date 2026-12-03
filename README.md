@@ -16,4 +16,4 @@ node --test tests/*.test.mjs
 ```
 
 ## Coming next
-Sewer measure down sheet, field notes, control ties and site photos.
+Field notes, control ties and site photos.
