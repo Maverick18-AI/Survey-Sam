@@ -626,7 +626,7 @@ function viewSewer() {
         </div>
         <div class="grid3">
           <label>Rim elev<input id="st${si}-rim" class="num" inputmode="decimal" data-st="${si}" data-f="rim" value="${esc(st.rim)}" placeholder="${Number.isFinite(pz) ? `${pz} (point)` : ''}"></label>
-          <label>Measure down <span class="hint">to bottom</span><input id="st${si}-sump" class="num" data-st="${si}" data-f="sump" value="${esc(st.sump)}"></label>
+          <label>Measure down to invert<input id="st${si}-sump" class="num" data-st="${si}" data-f="sump" value="${esc(st.sump)}"></label>
           <label>Notes<input id="st${si}-notes" data-st="${si}" data-f="notes" value="${esc(st.notes)}" placeholder="Condition, cover"></label>
         </div>
         <div class="scroll"><table class="entry">
@@ -706,7 +706,7 @@ function sewerReportText() {
   const L = [`SEWER MEASURE DOWN SHEET - ${x.name} (${x.system})`, j.quick ? 'Job: none' : `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}`, `Date: ${new Date().toLocaleString()}`, `Units: ${u}`, ''];
   reduced.forEach((r, si) => {
     const st = x.structures[si];
-    L.push(`${r.name} (${st.type})  Rim ${fx(r.rim, d)}${r.rimSource === 'point' ? ' (from point)' : ''}${Number.isFinite(r.sumpElev) ? `  Bottom ${fx(r.sumpElev, d)}` : ''}${Number.isFinite(r.depth) ? `  Depth ${fx(r.depth, d)}` : ''}${st.notes ? '  ' + st.notes : ''}`);
+    L.push(`${r.name} (${st.type})  Rim ${fx(r.rim, d)}${r.rimSource === 'point' ? ' (from point)' : ''}${Number.isFinite(r.sumpElev) ? `  Invert ${fx(r.sumpElev, d)}` : ''}${Number.isFinite(r.depth) ? `  Depth ${fx(r.depth, d)}` : ''}${st.notes ? '  ' + st.notes : ''}`);
     r.pipes.forEach((p) => { if (has(p.md) || has(p.size)) L.push(`   ${(p.dir || '-').padEnd(3)} ${(p.size ? p.size + '"' : '').padEnd(5)} ${(p.material || '').padEnd(6)} MD ${mdText(j, p.mdValue).padEnd(18)} INV ${fx(p.invert, d)}${p.to ? '  to ' + p.to : ''}${p.notes ? '  ' + p.notes : ''}`); });
     L.push('');
   });
