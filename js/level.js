@@ -19,10 +19,17 @@ const num = (v) => {
 };
 const has = (v) => v != null && String(v).trim() !== '';
 
-/** Allowable misclosure by survey order. Constants are mm per sqrt(km). */
+/**
+ * Allowable misclosure by survey order, in mm times the square root of the run
+ * length in km. These are the FGCS 1984 loop closure limits (Standards and
+ * Specifications for Geodetic Control Networks, vertical control), which apply
+ * to a run that closes on itself or on another benchmark. The smaller "section"
+ * limits (3 and 4 mm for first order) are for comparing the forward and backward
+ * running of the same section, which this tool does not do.
+ */
 export const ORDERS = {
-  first1: { label: 'First order, class I', mm: 3 },
-  first2: { label: 'First order, class II', mm: 4 },
+  first1: { label: 'First order, class I', mm: 4 },
+  first2: { label: 'First order, class II', mm: 5 },
   second1: { label: 'Second order, class I', mm: 6 },
   second2: { label: 'Second order, class II', mm: 8 },
   third: { label: 'Third order', mm: 12 },

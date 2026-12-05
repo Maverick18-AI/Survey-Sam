@@ -22,6 +22,7 @@
 
 import { parseAngle, parseDirection, norm360, norm180 } from './angles.js';
 import { latDep, inverse, polygonArea } from './cogo.js';
+import { fixed } from './num.js';
 
 export class TraverseError extends Error {}
 
@@ -178,8 +179,16 @@ export function computeTraverse(t) {
 
   const area = kind === 'loop' ? polygonArea(points) : null;
 
+  // Plain-language warnings for inputs that compute but are almost certainly wrong
+  const warnings = [];
+  if (angular && Math.abs(angular.misclosure) > 1) {
+    warnings.push(method === 'interior' && Math.abs(Math.abs(angular.misclosure) - 720) < 1
+      ? 'The angles add up to 720° too much, which is what exterior angles do. Enter the angles inside the figure, or use Angles right.'
+      : `The angular misclosure is more than 1°. Look for a typo in an angle${method === 'interior' ? '' : ' or the backsight direction'} before using these results.`);
+  }
+
   return {
-    kind, method, adjusted: adjust,
+    kind, method, adjusted: adjust, warnings,
     courses: out, points,
     angular,
     sumLat, sumDep, perimeter,
@@ -195,7 +204,7 @@ export function pointsToCSV(points, decimals = 4) {
     return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
   };
   return points
-    .map((p) => [esc(p.name), p.n.toFixed(decimals), p.e.toFixed(decimals), p.z == null || p.z === '' ? '' : Number(p.z).toFixed(decimals), esc(p.desc || '')].join(','))
+    .map((p) => [esc(p.name), fixed(p.n, decimals), fixed(p.e, decimals), p.z == null || p.z === '' ? '' : fixed(Number(p.z), decimals), esc(p.desc || '')].join(','))
     .join('\n');
 }
 

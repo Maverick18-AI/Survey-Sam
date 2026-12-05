@@ -1,6 +1,7 @@
 // Field notes and control tie helpers (pure functions, no page code).
 import { parseDirection, formatDirection, norm360 } from './angles.js';
 import { forward } from './cogo.js';
+import { fixed } from './num.js';
 
 const has = (v) => v != null && String(v).trim() !== '';
 
@@ -70,7 +71,7 @@ export function tieSheetText(cp, { units = 'ft', dirMode = 'bearing', jobLine = 
   (cp.ties || []).filter((t) => has(t.object) || has(t.dist)).forEach((t, i) => {
     const { az, approx } = parseTieDirection(t.dir);
     const dirText = Number.isFinite(az) ? (approx ? String(t.dir).toUpperCase() : formatDirection(az, dirMode)) : '';
-    L.push(`${i + 1}. ${t.object || 'Object'}: ${has(t.dist) ? `${Number(t.dist).toFixed(2)} ${units}` : '-'}${dirText ? `  ${dirText}` : ''}`);
+    L.push(`${i + 1}. ${t.object || 'Object'}: ${has(t.dist) ? `${fixed(Number(t.dist), 2)} ${units}` : '-'}${dirText ? `  ${dirText}` : ''}`);
   });
   if (cp.notes) L.push('', `Notes: ${cp.notes}`);
   return L.join('\n');

@@ -7,6 +7,7 @@ import { computeLevel, LevelError, ORDERS } from './level.js';
 import { computeStructure, pipeRuns, feetInches, parseMeasure } from './sewer.js';
 import { NOTE_CHIPS, notesToText, tieGeometry, tieSheetText, parseTieDirection } from './notes.js';
 import * as photos from './photos.js';
+import { fixed, signed } from './num.js';
 import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist } from './cogo.js';
 
 // ---------- state ----------
@@ -40,8 +41,8 @@ function persist(now = false) {
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fx = (v, d = 3) => (Number.isFinite(v) ? v.toFixed(d) : '—');
-const fxs = (v, d = 3) => (Number.isFinite(v) ? (v >= 0 ? '+' : '') + v.toFixed(d) : '—');
+const fx = (v, d = 3) => fixed(v, d);
+const fxs = (v, d = 3) => signed(v, d);
 const unit = (j) => (j.units === 'm' ? 'm' : 'ft');
 const dirLabel = (j) => (j.dirMode === 'azimuth' ? 'Azimuth' : 'Bearing');
 const dirHint = (j) => (j.dirMode === 'azimuth' ? 'e.g. 212.1530' : 'e.g. N45.3015E');
@@ -50,8 +51,8 @@ const num = (v) => (v === '' || v == null ? NaN : Number(String(v).replace(/,/g,
 
 function areaText(j, a) {
   if (!Number.isFinite(a)) return '—';
-  if (j.units === 'm') return `${a.toFixed(1)} m² · ${(a / 10000).toFixed(4)} ha`;
-  return `${a.toFixed(0)} sq ft · ${(a / 43560).toFixed(4)} ac`;
+  if (j.units === 'm') return `${fixed(a, 1)} m² · ${fixed(a / 10000, 4)} ha`;
+  return `${fixed(a, 0)} sq ft · ${fixed(a / 43560, 4)} ac`;
 }
 
 function toast(msg) {
@@ -267,7 +268,8 @@ function viewTraverse() {
         <h3>Setup</h3>
         <div class="row">${seg('kind', t.kind, [['loop', 'Closed loop'], ['connecting', 'Connecting']])}</div>
         <div class="row">${seg('method', t.method, [...(isLoop ? [['interior', 'Interior angles']] : []), ['anglesRight', 'Angles right'], ['directions', `${dirLabel(j)}s`]])}</div>
-        ${t.method === 'interior' ? `<div class="row"><span class="small muted">Direction of travel around the figure</span>${seg('turn', t.turn, [['cw', 'Clockwise'], ['ccw', 'Counterclockwise']])}</div>` : ''}
+        ${t.method === 'interior' ? `<div class="row"><span class="small muted">Direction of travel around the figure</span>${seg('turn', t.turn, [['cw', 'Clockwise'], ['ccw', 'Counterclockwise']])}</div>
+          <p class="hint" style="margin:0">Clockwise means the inside of the figure is on your right as you go. A wrong setting draws a mirror image that still closes, so check the sketch.</p>` : ''}
 
         <div class="grid3">
           <label>Start point<input id="t-sname" data-t="startName" value="${esc(t.startName)}"></label>
@@ -364,6 +366,7 @@ function renderResults() {
       <div class="metric"><div class="k">${r.area != null ? 'Area' : 'Error direction'}</div>
         <div class="v" style="font-size:1rem">${r.area != null ? areaText(j, r.area) : (Number.isFinite(r.errorDir) ? fmtDir(j, r.errorDir) : '—')}</div></div>
     </div>
+    ${r.warnings.map((w) => `<div class="notice">${esc(w)}</div>`).join('')}
     ${ang && ang.measuredSum != null ? `<p class="small muted" style="margin:0">Angle sum ${formatDMS(ang.measuredSum, 1)}, should be ${ang.expectedSum}°00'00" for ${ang.count} sides.</p>` : ''}
     <p class="hint" style="margin:0">Good is 1:10,000 or better and Fair is 1:5,000 or better. Check the standard your state or client requires.</p>
     ${sketch(r)}
@@ -450,6 +453,7 @@ function reportText() {
   L.push(`Units: ${unit(j)}`);
   L.push('');
   if (r.angular) L.push(`Angular misclosure: ${formatSeconds(r.angular.misclosure)}  (${formatSeconds(r.angular.perAngle)} per angle, ${r.angular.count} angles)`);
+  r.warnings.forEach((w) => L.push(`WARNING: ${w}`));
   L.push(`Linear misclosure: ${fx(r.linear, cd)} ${unit(j)}  (N ${fxs(r.errN, cd)}, E ${fxs(r.errE, cd)})`);
   L.push(`Total length: ${fx(r.perimeter, cd)} ${unit(j)}`);
   L.push(`Precision: ${precisionText(r.precision)}`);
@@ -601,7 +605,7 @@ function reduceSewer() {
   const reduced = x.structures.map((st) => computeStructure(st, j.units, pointZ(j, st.name)));
   return { reduced, runs: pipeRuns(reduced, pointDist(j)) };
 }
-const mdText = (j, v) => (Number.isFinite(v) ? (j.units === 'ft' ? `${v.toFixed(2)} (${feetInches(v)})` : v.toFixed(3)) : '—');
+const mdText = (j, v) => (Number.isFinite(v) ? (j.units === 'ft' ? `${fixed(v, 2)} (${feetInches(v)})` : fixed(v, 3)) : '—');
 
 function viewSewer() {
   const j = job(), x = sew(), u = unit(j);
@@ -659,12 +663,12 @@ function renderSewerResults() {
   reduced.forEach((r, si) => {
     r.pipes.forEach((p, pi) => {
       const cell = document.getElementById(`inv-${si}-${pi}`);
-      if (cell) cell.textContent = Number.isFinite(p.invert) ? p.invert.toFixed(j.units === 'm' ? 3 : 2) : '—';
+      if (cell) cell.textContent = Number.isFinite(p.invert) ? fixed(p.invert, j.units === 'm' ? 3 : 2) : '—';
       const inp = document.getElementById(`p${si}-${pi}-md`);
       if (inp) inp.setAttribute('aria-invalid', p.mdBad);
     });
     const sum = document.getElementById(`st-sum-${si}`);
-    if (sum) sum.textContent = r.hasRim ? `Depth ${mdText(j, r.depth)} · low invert ${fx(r.lowInvert, 2)}${r.rimSource === 'point' ? ' · rim from point' : ''}` : 'No rim elevation yet. The sheet leaves blanks for the office to fill in.';
+    if (sum) sum.textContent = r.hasRim ? `Depth ${mdText(j, r.depth)} · low invert ${fx(r.lowInvert, j.units === 'm' ? 3 : 2)}${r.rimSource === 'point' ? ' · rim from point' : ''}` : 'No rim elevation yet. The sheet leaves blanks for the office to fill in.';
   });
   const el = document.getElementById('results');
   if (!el) return;
@@ -681,7 +685,7 @@ function renderSewerResults() {
         <td class="t">${esc([r.size ? r.size + '"' : '', r.material].filter(Boolean).join(' '))}</td>
         <td class="n">${fx(r.upInv, d)}</td><td class="n">${fx(r.downInv, d)}</td>
         <td class="n">${Number.isFinite(r.length) ? fx(r.length, 1) : '—'}</td>
-        <td class="n">${Number.isFinite(r.slope) ? `<b>${(r.slope * 100).toFixed(2)}%</b>` : '—'}</td></tr>
+        <td class="n">${Number.isFinite(r.slope) ? `<b>${fixed(r.slope * 100, 2)}%</b>` : '—'}</td></tr>
         ${r.missing ? `<tr><td class="t small muted" colspan="6">${esc(r.missing)}</td></tr>` : !Number.isFinite(r.length) && Number.isFinite(r.fall) ? `<tr><td class="t small muted" colspan="6">Fall ${fx(r.fall, d)} ${u}. Enter a length, or save both structures as points, to get the slope.</td></tr>` : r.flat ? '<tr><td class="t small muted" colspan="6">Flat: both inverts are the same.</td></tr>' : ''}`).join('')}</tbody>
     </table></div>` : '<p class="muted" style="margin:0">Fill in "To structure" on a pipe to connect it to another structure. Slopes and flow direction show here.</p>'}
     <div class="row no-print">
@@ -740,7 +744,7 @@ function sewerSheetHTML(reduced, runs) {
       </div>`;
     }).join('')}
     ${runs.length ? `<div class="paper-st"><div class="paper-title">Pipe runs</div>
-      ${runs.map((r, i) => `<div class="small" style="margin:2px 0">${esc(r.from)} ${Number.isFinite(r.fall) && !r.flat ? '→' : '–'} ${esc(r.to)} &nbsp; Up ${v(`r${i}u`, Number.isFinite(r.upInv) ? fx(r.upInv, d) : '')} Down ${v(`r${i}d`, Number.isFinite(r.downInv) ? fx(r.downInv, d) : '')} Slope ${v(`r${i}s`, Number.isFinite(r.slope) ? (r.slope * 100).toFixed(2) + '%' : '')}</div>`).join('')}
+      ${runs.map((r, i) => `<div class="small" style="margin:2px 0">${esc(r.from)} ${Number.isFinite(r.fall) && !r.flat ? '→' : '–'} ${esc(r.to)} &nbsp; Up ${v(`r${i}u`, Number.isFinite(r.upInv) ? fx(r.upInv, d) : '')} Down ${v(`r${i}d`, Number.isFinite(r.downInv) ? fx(r.downInv, d) : '')} Slope ${v(`r${i}s`, Number.isFinite(r.slope) ? fixed(r.slope * 100, 2) + '%' : '')}</div>`).join('')}
     </div>` : ''}
   </div>`;
 }
@@ -768,7 +772,7 @@ function sewerReportText() {
   });
   if (runs.length) {
     L.push('PIPE RUNS');
-    runs.forEach((r) => L.push(`${r.from} ${Number.isFinite(r.fall) && !r.flat ? '->' : '-'} ${r.to}  ${r.size ? r.size + '" ' : ''}${r.material}  Up ${elev(r.upInv)}  Down ${elev(r.downInv)}  Length ${Number.isFinite(r.length) ? fx(r.length, 1) : BLANK}  Slope ${Number.isFinite(r.slope) ? (r.slope * 100).toFixed(2) + '%' : BLANK}`));
+    runs.forEach((r) => L.push(`${r.from} ${Number.isFinite(r.fall) && !r.flat ? '->' : '-'} ${r.to}  ${r.size ? r.size + '" ' : ''}${r.material}  Up ${elev(r.upInv)}  Down ${elev(r.downInv)}  Length ${Number.isFinite(r.length) ? fx(r.length, 1) : BLANK}  Slope ${Number.isFinite(r.slope) ? fixed(r.slope * 100, 2) + '%' : BLANK}`));
   }
   return L.join('\n');
 }
@@ -893,7 +897,7 @@ function tieSketch(cp, g) {
     return `<line x1="${c.x}" y1="${c.y}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--accent)" stroke-width="2" ${t.guessed || t.approx ? 'stroke-dasharray="5 4"' : ''}/>
       <rect x="${(x - 5).toFixed(1)}" y="${(y - 5).toFixed(1)}" width="10" height="10" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
       <text x="${(x + (anchor === 'end' ? -9 : anchor === 'start' ? 9 : 0)).toFixed(1)}" y="${(y + (y < c.y ? -9 : 18)).toFixed(1)}" text-anchor="${anchor}" font-size="12" font-family="var(--f-body)" fill="var(--ink)">${esc((t.object || 'Object').slice(0, 26))}</text>
-      <text x="${mx.toFixed(1)}" y="${(my - 5).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--f-data)" fill="var(--accent)" paint-order="stroke" stroke="var(--surface-2)" stroke-width="4">${t.distValue.toFixed(2)}</text>`;
+      <text x="${mx.toFixed(1)}" y="${(my - 5).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--f-data)" fill="var(--accent)" paint-order="stroke" stroke="var(--surface-2)" stroke-width="4">${fixed(t.distValue, 2)}</text>`;
   }).join('');
   return `<svg class="sketch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sketch of ties from point ${esc(cp.name)}">
     ${lines}
@@ -1084,7 +1088,7 @@ function renderCogo() {
       <div class="metric"><div class="k">Reverse</div><div class="v" style="font-size:1rem">${fmtDir(j, norm360(r.az + 180))}</div></div>
       <div class="metric"><div class="k">ΔN</div><div class="v">${fxs(r.dN, cd)}</div></div>
       <div class="metric"><div class="k">ΔE</div><div class="v">${fxs(r.dE, cd)}</div></div>
-      <div class="metric"><div class="k">Azimuth</div><div class="v" style="font-size:1rem">${formatDMS(r.az, j.secDecimals)}</div></div>
+      <div class="metric"><div class="k">Azimuth</div><div class="v" style="font-size:1rem">${formatDirection(r.az, 'azimuth', j.secDecimals)}</div></div>
       <div class="metric"><div class="k">Bearing</div><div class="v" style="font-size:1rem">${formatBearing(r.az, j.secDecimals)}</div></div>
     </div>`);
   }
@@ -1266,7 +1270,7 @@ $main.addEventListener('click', async (e) => {
     case 'ask-del-lev':
       btn.outerHTML = `<span class="row"><span class="small">Delete "${esc(lev().name)}"?</span><button class="primary" data-act="del-lev">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
     case 'del-lev': j.levels = j.levels.filter((x) => x.id !== ui.levId); ui.levId = null; persist(true); go('job'); break;
-    case 'lev-csv': if (lastLevel) offerFile(`${lev().name.replace(/[^\w-]+/g, '_')}_levels.csv`, ['Station,Elevation,Adjusted elevation,Note', ...lastLevel.rows.map((x) => [x.sta, x.elev.toFixed(3), x.adjElev.toFixed(3), x.desc].map((c) => /[",]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c).join(','))].join('\n'), 'text/csv'); break;
+    case 'lev-csv': if (lastLevel) offerFile(`${lev().name.replace(/[^\w-]+/g, '_')}_levels.csv`, ['Station,Elevation,Adjusted elevation,Note', ...lastLevel.rows.map((x) => [x.sta, fixed(x.elev, 3), fixed(x.adjElev, 3), x.desc].map((c) => /[",]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c).join(','))].join('\n'), 'text/csv'); break;
     case 'lev-report': copyText(levelReportText(), 'Report copied'); break;
     case 'lev-pts': {
       if (!lastLevel) break;
@@ -1314,7 +1318,7 @@ $main.addEventListener('click', async (e) => {
       const { reduced } = reduceSewer();
       const q = (c) => (/[",]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c);
       const rows = ['Structure,Type,Rim,Direction,Size,Material,Measure down,Invert,To,Notes'];
-      reduced.forEach((r, si) => r.pipes.forEach((p) => rows.push([r.name, sew().structures[si].type, Number.isFinite(r.rim) ? r.rim.toFixed(3) : '', p.dir, p.size, p.material, Number.isFinite(p.mdValue) ? p.mdValue.toFixed(3) : '', Number.isFinite(p.invert) ? p.invert.toFixed(3) : '', p.to, p.notes].map(q).join(','))));
+      reduced.forEach((r, si) => r.pipes.forEach((p) => rows.push([r.name, sew().structures[si].type, Number.isFinite(r.rim) ? fixed(r.rim, 3) : '', p.dir, p.size, p.material, Number.isFinite(p.mdValue) ? fixed(p.mdValue, 3) : '', Number.isFinite(p.invert) ? fixed(p.invert, 3) : '', p.to, p.notes].map(q).join(','))));
       offerFile(`${sew().name.replace(/[^\w-]+/g, '_')}.csv`, rows.join('\n'), 'text/csv'); break;
     }
     case 'note-chip': {
