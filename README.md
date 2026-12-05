@@ -14,3 +14,11 @@ Angles can be typed as `45.3015` (DDD.MMSS), `45 30 15` or `45°30'15"`, and bea
 ```
 node --test tests/*.test.mjs
 ```
+
+## Math audit
+`audit/verify.py` re-derives every calculation with 50-digit arithmetic and exact fractions, using different textbook methods where possible (double meridian distances for area, the sine and cosine rules for intersections, summed deflection angles for traverses), then runs the app's own code on the same inputs and compares. One run is about 23,000 checks.
+```
+pip install mpmath
+python3 audit/verify.py            # exits 1 on any mismatch
+python3 audit/verify.py --seed 7   # a different random batch
+```

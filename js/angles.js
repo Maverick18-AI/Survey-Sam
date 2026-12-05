@@ -112,9 +112,10 @@ export function parseDirection(text) {
 
 /** Split decimal degrees into whole degrees, minutes, and rounded seconds, with carry. */
 export function toDMS(deg, secDecimals = 0) {
-  const neg = deg < 0;
   const f = 10 ** secDecimals;
   let totalSec = Math.round(Math.abs(deg) * 3600 * f) / f;
+  // A value that rounds to zero is shown as 0°00'00", never -0°00'00"
+  const neg = deg < 0 && totalSec > 0;
   let d = Math.floor(totalSec / 3600);
   totalSec -= d * 3600;
   let m = Math.floor(totalSec / 60 + 1e-9);
@@ -141,8 +142,11 @@ export function formatDMS(deg, secDecimals = 0) {
 export function formatSeconds(deg, decimals = 1) {
   if (!Number.isFinite(deg)) return '—';
   const sec = deg * 3600;
-  if (Math.abs(sec) >= 60) return (sec < 0 ? '-' : '+') + formatDMS(Math.abs(deg), decimals);
-  return `${sec < 0 ? '-' : '+'}${Math.abs(sec).toFixed(decimals)}"`;
+  const shown = Math.abs(sec).toFixed(decimals);
+  // -0.04" shows as +0.0", not -0.0"
+  const sign = sec < 0 && Number(shown) > 0 ? '-' : '+';
+  if (Number(shown) >= 60) return sign + formatDMS(Math.abs(deg), decimals);
+  return `${sign}${shown}"`;
 }
 
 /** Azimuth to quadrant bearing: N 45°30'15" E */

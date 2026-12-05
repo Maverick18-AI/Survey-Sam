@@ -10,36 +10,59 @@ export class SewerError extends Error {}
 const has = (v) => v != null && String(v).trim() !== '';
 
 /**
- * Read a measure down. Accepts decimal feet or metres ("6.42"), or feet and inches:
- *   6'5"   6' 5 1/2"   6-5   6-5-1/2   6 5 1/2   6ft 5in
+ * Read a measure down. Accepts decimal feet or metres ("6.42", "6.42'", "6.42 ft"),
+ * or feet and inches:
+ *   6'5"   6' 5 1/2"   6'-5"   6-5   6-5-1/2   6 5 1/2   6ft 5in   5"   5 1/2"
  * Feet and inches are only allowed for feet jobs. Returns NaN when unreadable.
+ * Negative values are refused: a measure down is always a distance down from the rim.
+ * "6 1/2" with no foot or inch marks is refused because it could mean 6.5 ft or
+ * 6 ft 1/2 in; type 6.5 or 6' 1/2" instead.
  */
+// Inches: "5", "5.5", "5 1/2", "5-1/2" or just "1/2". A fraction always needs a
+// space or dash before it, so "11/16" is eleven sixteenths, never 1 and 1/16.
+const INCH = String.raw`(?:(\d+(?:\.\d+)?)(?:\s*[\s-]\s*(\d+)\/(\d+))?|(\d+)\/(\d+))`;
+const RE_DEC_FT = /^(\d+(?:\.\d*)?|\.\d+)\s*'?$/;
+const RE_INCHES = new RegExp(`^${INCH}\\s*"$`);
+const RE_FT_IN = new RegExp(`^(\\d+)\\s*('?)\\s*(?:-|\\s)?\\s*${INCH}\\s*("?)$`);
+
+function inchesOf(whole, a1, b1, a2, b2) {
+  const a = a1 ?? a2, b = b1 ?? b2;
+  let inches = whole != null ? Number(whole) : 0;
+  if (a != null) {
+    const num = Number(a), den = Number(b);
+    if (!den || num >= den) return NaN;
+    if (whole != null && whole.includes('.')) return NaN; // 5.5 1/2 makes no sense
+    inches += num / den;
+  }
+  return inches;
+}
+
 export function parseMeasure(text, units = 'ft') {
   if (!has(text)) return NaN;
-  const s = String(text).trim().toLowerCase();
-  if (/^\d+(\.\d+)?$/.test(s)) return parseFloat(s);
-  if (units !== 'ft') return NaN;
-  const m = s
-    .replace(/feet|foot|ft|'|’/g, ' ')
-    .replace(/inches|inch|in|"|”/g, ' ')
-    .replace(/-/g, ' ')
-    .trim()
-    .split(/\s+/);
-  if (!m.length || m.length > 3) return NaN;
-  const ft = Number(m[0]);
-  if (!Number.isInteger(ft) || ft < 0) return NaN;
-  let inches = 0;
-  for (const part of m.slice(1)) {
-    if (/^\d+\/\d+$/.test(part)) {
-      const [a, b] = part.split('/').map(Number);
-      if (!b || a >= b) return NaN;
-      inches += a / b;
-    } else if (/^\d+(\.\d+)?$/.test(part)) {
-      inches += Number(part);
-    } else return NaN;
+  const s = String(text).trim().toLowerCase()
+    .replace(/[′’‘`]/g, "'").replace(/[″”“]/g, '"').replace(/''/g, '"')
+    .replace(/\s*(feet|foot|ft)\b\.?/g, "'").replace(/\s*(inches|inch|in)\b\.?/g, '"');
+  if (units !== 'ft') {
+    const m = s.match(/^(\d+(?:\.\d*)?|\.\d+)\s*m?$/);
+    return m ? parseFloat(m[1]) : NaN;
   }
-  if (inches >= 12) return NaN;
-  return ft + inches / 12;
+  let m = s.match(RE_DEC_FT);
+  if (m) return parseFloat(m[1]);
+  m = s.match(RE_INCHES);
+  if (m) {
+    const inches = inchesOf(m[1], m[2], m[3], m[4], m[5]);
+    return inches < 12 ? inches / 12 : NaN;
+  }
+  m = s.match(RE_FT_IN);
+  if (m) {
+    const [, ft, footMark, whole, a1, b1, a2, b2, inchMark] = m;
+    // Bare "6 1/2" or "6-1/2": no marks and no whole inches, so it is ambiguous
+    if (whole == null && !footMark && !inchMark) return NaN;
+    const inches = inchesOf(whole, a1, b1, a2, b2);
+    if (!(inches < 12)) return NaN;
+    return Number(ft) + inches / 12;
+  }
+  return NaN;
 }
 
 /** 6.427 ft -> 6' 5-1/8" (nearest 1/8 inch). */
@@ -67,7 +90,7 @@ export function feetInches(ft) {
  * @param {number} rimOverride rim elevation from a saved point, used when the rim field is blank
  */
 export function computeStructure(st, units = 'ft', rimOverride = NaN) {
-  const rim = has(st.rim) ? Number(st.rim) : rimOverride;
+  const rim = has(st.rim) ? Number(String(st.rim).replace(/,/g, '').trim()) : rimOverride;
   const rimSource = has(st.rim) ? 'entered' : Number.isFinite(rimOverride) ? 'point' : 'none';
   const pipes = (st.pipes || []).map((p, i) => {
     const md = parseMeasure(p.md, units);
@@ -109,8 +132,8 @@ export function pipeRuns(reduced, lengthOf = () => NaN) {
         farPipe = other.pipes.find((q) => norm(q.to) === norm(s.name)) || null;
       }
       const invA = p.invert, invB = farPipe ? farPipe.invert : NaN;
-      let length = Number(p.length);
-      if (!(length > 0) && farPipe) length = Number(farPipe.length);
+      let length = toNum(p.length);
+      if (!(length > 0) && farPipe) length = toNum(farPipe.length);
       if (!(length > 0)) length = lengthOf(s.name, p.to);
       const fall = Number.isFinite(invA) && Number.isFinite(invB) ? invA - invB : NaN;
       const slope = Number.isFinite(fall) && length > 0 ? Math.abs(fall) / length : NaN;
@@ -130,4 +153,5 @@ export function pipeRuns(reduced, lengthOf = () => NaN) {
   return runs;
 }
 
+const toNum = (v) => (has(v) ? Number(String(v).replace(/,/g, '').trim()) : NaN);
 const norm = (s) => String(s ?? '').trim().toUpperCase();
