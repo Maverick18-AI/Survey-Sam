@@ -18,7 +18,7 @@ test('every size table is consistent: OD = ID + 2 x wall where all three are kno
           // Published IDs round to 0.001-0.01 in; VCP IDs are derived and exact.
           close(r.od - 2 * r.wall, r.id, 0.011);
         }
-        // Inside diameter stays within 20% of the nominal size (3" ductile iron is 3.46" inside)
+        // Inside diameter stays within 20% of the nominal size
         assert.ok(Math.abs(r.id - r.nominal) / r.nominal < 0.2, `${m.key} ${r.nominal} ID ${r.id}`);
       }
     });
@@ -32,13 +32,12 @@ test('spot values from the standards', () => {
   assert.deepEqual(rcpB, { nominal: 24, id: 24, wall: 3, od: 30 });
   // Wall B is ID / 12 + 1 inch
   for (const r of sizeRows(material('rcp'), 1)) close(r.wall, r.nominal / 12 + 1);
-  const c900 = sizeRows(material('c900'), 0).find((r) => r.nominal === 8);
-  close(c900.wall, 9.05 / 18); close(c900.id, 9.05 - 2 * 9.05 / 18);
-  const dip = sizeRows(material('dip'), 0).find((r) => r.nominal === 12);
-  assert.equal(dip.od, 13.2);
+  const steel = sizeRows(material('steel'), 0).find((r) => r.nominal === 12);
+  assert.equal(steel.od, 12.75); close(steel.id, 12);
+  assert.deepEqual(MATERIALS.map((m) => m.key), ['rcp', 'vcp', 'pvc', 'hdpe', 'cmp', 'steel']);
   const cmp = sizeRows(material('cmp'), 0).find((r) => r.nominal === 36);
   assert.equal(cmp.id, 36); assert.equal(cmp.od, null);
-  assert.equal(material('nope').key, 'pvc');
+  assert.equal(material('nope').key, 'rcp');
 });
 
 test('offsets from top of pipe, crown and bottom to the invert', () => {

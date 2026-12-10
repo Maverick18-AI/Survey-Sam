@@ -1,7 +1,7 @@
 // Pipe sizes and types screen: a reference graphic plus size tables.
 // Kept apart from app.js so it only needs a tools-grid entry and a route there.
 import {
-  MATERIALS, LEGACY, SHAPES, LOCATE_COLORS, ABBREVIATIONS, material, sizeRows, invertOffsets, inchFrac,
+  MATERIALS, SHAPES, LOCATE_COLORS, ABBREVIATIONS, material, sizeRows, invertOffsets, inchFrac,
 } from './pipes.js';
 import { fixed } from './num.js';
 
@@ -138,9 +138,9 @@ export function renderPipes($main, { units = 'ft', state, save = () => {} }) {
   st.tab = st.tab || 'materials';
   const mat = material(st.mat);
   st.mat = mat.key;
-  const vi = Math.min(st.variant?.[mat.key] ?? 0, mat.variants.length - 1);
+  const vi = Math.min(st.variant?.[mat.key] ?? mat.defaultVariant ?? 0, mat.variants.length - 1);
   const rows = sizeRows(mat, vi);
-  let d = rows.find((r) => r.nominal === st.size?.[mat.key]) || rows.find((r) => r.nominal === 8) || rows[0];
+  let d = rows.find((r) => r.nominal === st.size?.[mat.key]) || rows.find((r) => r.nominal === (mat.sizedBy === 'id' ? 24 : 8)) || rows[0];
   const u = units === 'm' ? 'm' : 'ft';
   const off = invertOffsets(d, u);
 
@@ -194,11 +194,6 @@ export function renderPipes($main, { units = 'ft', state, save = () => {} }) {
         <tbody>${rows.map((r) => `<tr data-pipe-size="${r.nominal}" class="${r.nominal === d.nominal ? 'sel' : ''}">
           <td>${r.nominal}"</td><td class="n">${n3(r.id)}</td>${hasOd ? `<td class="n">${n3(r.od)}</td>` : ''}${hasWall ? `<td class="n">${Number.isFinite(r.wall) ? `${n3(r.wall)}${mat.key === 'rcp' ? ` <span class="muted">${inchFrac(r.wall)}</span>` : ''}` : '—'}</td>` : ''}<td class="n">${n3(r.id * (u === 'm' ? 0.0254 : 1 / 12))}</td></tr>`).join('')}</tbody>
       </table></div>
-    </div>
-
-    <div class="panel stack">
-      <h3 style="margin:0">Older pipe you may find</h3>
-      <div class="pipe-colors">${LEGACY.map((l) => `<div class="pipe-color" style="align-items:flex-start"><div><b>${esc(l.name)}</b> <span class="tag">${esc(l.abbr)}</span><div class="small muted">${esc(l.text)}</div></div></div>`).join('')}</div>
     </div>`;
   }
   if (st.tab === 'shapes') {
@@ -220,7 +215,7 @@ export function renderPipes($main, { units = 'ft', state, save = () => {} }) {
 
   $main.innerHTML = `<div class="stack" id="pipes-view">
     <div><div class="eyebrow">Reference</div><h1>Pipe sizes and types</h1>
-      <p class="small muted" style="margin:4px 0 0">Common sewer, storm and water pipe from the published standards. Sizes vary by maker and age, so confirm with plans when it matters.</p></div>
+      <p class="small muted" style="margin:4px 0 0">Common sewer, storm and casing pipe from the published standards. Sizes vary by maker and age, so confirm with plans when it matters.</p></div>
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${st.tab === k}" data-pipe-tab="${k}">${l}</button>`).join('')}</div>
     ${body}
   </div>`;

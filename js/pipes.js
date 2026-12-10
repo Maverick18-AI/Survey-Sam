@@ -6,11 +6,6 @@
 // Sources (checked December 2026):
 //  - PVC gravity sewer: ASTM D3034 (4-15 in) and ASTM F679 (18-36 in), as tabulated by
 //    Westlake Pipe & Fittings product sheets for D3034 and F679 gravity sewer pipe.
-//  - PVC Schedule 40: ASTM D1785 (outside diameter, minimum wall).
-//  - PVC pressure: AWWA C900. Outside diameters are cast-iron OD (the same as ductile iron),
-//    and DR is OD / minimum wall, so the wall here is OD / DR.
-//  - Ductile iron: AWWA C151/A21.51 outside diameters; Pressure Class 350 walls and unlined
-//    IDs from the McWane Ductile inside diameter submittal.
 //  - Reinforced concrete: ASTM C76 Wall A / B / C thickness (inside diameter is the size);
 //    elliptical ASTM C507 and arch ASTM C506 sizes. Tables as reprinted in NJIT CIM 305
 //    notes, chapter 5, and checked against Iowa DOT design manual 1B-5 (Wall B).
@@ -20,72 +15,13 @@
 //    spec sheet value (12-60 in are +/- 1 in) and varies by maker.
 //  - Corrugated metal: AASHTO M36. Sizes and pipe-arch span x rise from the Contech CMP
 //    design guide.
+//  - Steel: ASME B36.10M outside diameters and standard-weight walls.
 //  - Locate colours: APWA Uniform Color Code.
 
 /** Each material: what it is, how to spot it, and one or more size tables. */
 export const MATERIALS = [
   {
-    key: 'pvc', abbr: 'PVC', name: 'PVC gravity sewer', color: '#3f8f4a',
-    standard: 'ASTM D3034 (4–15") · ASTM F679 (18–36")',
-    use: 'Sanitary sewer mains and laterals; also storm.',
-    look: 'Green (sometimes white or tan) smooth plastic with bell-and-gasket joints. "SDR 35" or "PS 46" printed along the barrel.',
-    sizedBy: 'od',
-    variants: [
-      { label: 'SDR 35 / PS 46', rows: [
-        [4, 4.215, 0.120, 3.975], [6, 6.275, 0.180, 5.915], [8, 8.400, 0.240, 7.920], [10, 10.500, 0.300, 9.900],
-        [12, 12.500, 0.360, 11.780], [15, 15.300, 0.437, 14.426], [18, 18.701, 0.499, 17.703], [21, 22.047, 0.588, 20.871],
-        [24, 24.803, 0.661, 23.481], [27, 27.953, 0.745, 26.463], [30, 32.000, 0.915, 30.173], [36, 38.300, 1.095, 36.110],
-      ] },
-      { label: 'SDR 26 / PS 115', rows: [
-        [4, 4.215, 0.162, 3.891], [6, 6.275, 0.241, 5.793], [8, 8.400, 0.323, 7.754], [10, 10.500, 0.404, 9.692],
-        [12, 12.500, 0.481, 11.538], [15, 15.300, 0.588, 14.125], [18, 18.701, 0.671, 17.359], [21, 22.047, 0.791, 20.465],
-        [24, 24.803, 0.889, 23.025], [27, 27.953, 1.002, 25.949], [30, 32.000, 1.231, 29.535], [36, 38.300, 1.474, 35.354],
-      ] },
-    ],
-    note: 'Nominal size is close to the inside diameter. IDs use the minimum wall, so a real pipe can be a little smaller inside.',
-  },
-  {
-    key: 'sch40', abbr: 'PVC Sch 40', name: 'PVC Schedule 40', color: '#e7e9ea',
-    standard: 'ASTM D1785',
-    use: 'Building sewers, service laterals and cleanouts; drain lines.',
-    look: 'White solid-wall plastic with glued (solvent weld) joints and printed "SCH 40". Thicker and a bit bigger outside than sewer PVC of the same size.',
-    sizedBy: 'od',
-    variants: [
-      { label: 'Schedule 40', rows: [
-        [2, 2.375, 0.154], [3, 3.500, 0.216], [4, 4.500, 0.237], [6, 6.625, 0.280], [8, 8.625, 0.322],
-      ] },
-    ],
-    note: 'Iron pipe size (IPS) outside diameters, so a 4" Sch 40 is 4.500" outside, not 4.215" like SDR 35.',
-  },
-  {
-    key: 'c900', abbr: 'C900', name: 'PVC pressure (C900)', color: '#2f6db5',
-    standard: 'AWWA C900',
-    use: 'Water mains and sewer force mains.',
-    look: 'Blue or white for water, green for force mains, purple for reclaimed. Ductile-iron-size outside, so it fits DI fittings. "DR 18" printed on the barrel.',
-    sizedBy: 'od',
-    variants: [
-      { label: 'DR 18', dr: 18, rows: [[4, 4.80], [6, 6.90], [8, 9.05], [10, 11.10], [12, 13.20], [14, 15.30], [16, 17.40], [18, 19.50], [20, 21.60], [24, 25.80]] },
-      { label: 'DR 14', dr: 14, rows: [[4, 4.80], [6, 6.90], [8, 9.05], [10, 11.10], [12, 13.20], [14, 15.30], [16, 17.40], [18, 19.50], [20, 21.60], [24, 25.80]] },
-    ],
-    note: 'Wall is the minimum (OD ÷ DR).',
-  },
-  {
-    key: 'dip', abbr: 'DIP', name: 'Ductile iron', color: '#33373a',
-    standard: 'AWWA C151 / ANSI A21.51',
-    use: 'Water mains, force mains, and sewer under roads or shallow cover.',
-    look: 'Black, asphalt-coated iron with push-on bells. Often wrapped in loose polyethylene sleeve. Cement-lined inside.',
-    sizedBy: 'od',
-    variants: [
-      { label: 'Pressure Class 350', rows: [
-        [3, 3.96, 0.25, 3.46], [4, 4.80, 0.25, 4.30], [6, 6.90, 0.25, 6.40], [8, 9.05, 0.25, 8.55], [10, 11.10, 0.26, 10.58],
-        [12, 13.20, 0.28, 12.64], [14, 15.30, 0.31, 14.68], [16, 17.40, 0.34, 16.72], [18, 19.50, 0.36, 18.78],
-        [20, 21.60, 0.38, 20.84], [24, 25.80, 0.43, 24.94], [30, 32.00, 0.49, 31.02], [36, 38.30, 0.56, 37.18],
-      ] },
-    ],
-    note: 'IDs are unlined. Cement lining takes about 1/8" to 1/4" off the inside diameter. Older cast iron (CIP) has the same outside diameters.',
-  },
-  {
-    key: 'rcp', abbr: 'RCP', name: 'Reinforced concrete', color: '#9a9d9f',
+    key: 'rcp', abbr: 'RCP', name: 'Reinforced concrete', color: '#9a9d9f', defaultVariant: 1,
     standard: 'ASTM C76 / AASHTO M170',
     use: 'Storm sewers, culverts, and large sanitary trunks.',
     look: 'Gray concrete with thick walls and tongue-and-groove or bell joints. Class (II–V) is stamped or painted inside near the end.',
@@ -112,7 +48,27 @@ export const MATERIALS = [
     note: 'ASTM sets the inside size and strength but not the outside. OD and wall are one maker’s averages (Gladding, McBean) and vary by plant and era.',
   },
   {
-    key: 'hdpe', abbr: 'HDPE', name: 'Corrugated HDPE (dual wall)', color: '#1d1f20',
+    key: 'pvc', abbr: 'PVC', name: 'PVC gravity sewer', color: '#3f8f4a',
+    standard: 'ASTM D3034 (4–15") · ASTM F679 (18–36")',
+    use: 'Sanitary sewer mains and laterals; also storm.',
+    look: 'Green (sometimes white or tan) smooth plastic with bell-and-gasket joints. "SDR 35" or "PS 46" printed along the barrel.',
+    sizedBy: 'od',
+    variants: [
+      { label: 'SDR 35 / PS 46', rows: [
+        [4, 4.215, 0.120, 3.975], [6, 6.275, 0.180, 5.915], [8, 8.400, 0.240, 7.920], [10, 10.500, 0.300, 9.900],
+        [12, 12.500, 0.360, 11.780], [15, 15.300, 0.437, 14.426], [18, 18.701, 0.499, 17.703], [21, 22.047, 0.588, 20.871],
+        [24, 24.803, 0.661, 23.481], [27, 27.953, 0.745, 26.463], [30, 32.000, 0.915, 30.173], [36, 38.300, 1.095, 36.110],
+      ] },
+      { label: 'SDR 26 / PS 115', rows: [
+        [4, 4.215, 0.162, 3.891], [6, 6.275, 0.241, 5.793], [8, 8.400, 0.323, 7.754], [10, 10.500, 0.404, 9.692],
+        [12, 12.500, 0.481, 11.538], [15, 15.300, 0.588, 14.125], [18, 18.701, 0.671, 17.359], [21, 22.047, 0.791, 20.465],
+        [24, 24.803, 0.889, 23.025], [27, 27.953, 1.002, 25.949], [30, 32.000, 1.231, 29.535], [36, 38.300, 1.474, 35.354],
+      ] },
+    ],
+    note: 'Nominal size is close to the inside diameter. IDs use the minimum wall, so a real pipe can be a little smaller inside.',
+  },
+  {
+    key: 'hdpe', abbr: 'HDPE', name: 'Corrugated plastic (HDPE dual wall)', color: '#1d1f20',
     standard: 'AASHTO M294 / ASTM F2306',
     use: 'Storm sewers, culverts and underdrains.',
     look: 'Black plastic, ribbed outside and smooth inside. Big bells. Polypropylene (PP) dual wall looks the same but is often gray, green or white with a blue stripe.',
@@ -136,15 +92,21 @@ export const MATERIALS = [
     ],
     note: 'Size is the inside diameter (to the inside crests). Outside depends on corrugation depth and gauge.',
   },
-];
-
-/** Pipes you still find in old systems, with no size table. */
-export const LEGACY = [
-  { abbr: 'CIP', name: 'Cast iron', text: 'Pre-1970s water and some sewer. Same outside diameters as ductile iron; looks the same, with heavier bells.' },
-  { abbr: 'ACP', name: 'Asbestos cement ("transite")', text: 'Gray-white, smooth, with sleeve couplings. 1940s–80s water and sewer. Do not cut or break it.' },
-  { abbr: 'Truss', name: 'Truss pipe (ASTM D2680)', text: 'ABS or PVC double wall with a filled core, 8–15". Common 1970s–90s sanitary in some regions.' },
-  { abbr: 'Brick', name: 'Brick sewer', text: 'Old city trunks, often egg-shaped or arched. Measure rise and span.' },
-  { abbr: 'Orangeburg', name: 'Bituminous fiber', text: 'Black tar-paper pipe used for laterals until the 1970s. Often deformed or collapsed.' },
+  {
+    key: 'steel', abbr: 'Steel', name: 'Steel', color: '#5b6066',
+    standard: 'ASME B36.10M (sizes) · ASTM A53 / A139',
+    use: 'Casing pipe under roads and railroads, force mains, and some culverts.',
+    look: 'Smooth steel with welded joints, bare and rusty or with a black or epoxy coating. A casing usually has a smaller carrier pipe inside on spacers.',
+    sizedBy: 'od',
+    variants: [
+      { label: 'Standard weight', rows: [
+        [4, 4.500, 0.237], [6, 6.625, 0.280], [8, 8.625, 0.322], [10, 10.750, 0.365], [12, 12.750, 0.375], [14, 14.000, 0.375],
+        [16, 16.000, 0.375], [18, 18.000, 0.375], [20, 20.000, 0.375], [24, 24.000, 0.375], [30, 30.000, 0.375], [36, 36.000, 0.375],
+        [42, 42.000, 0.375], [48, 48.000, 0.375],
+      ] },
+    ],
+    note: 'Outside diameters are fixed by size; 14" and up the size is the outside diameter. Wall shown is standard weight. Casing walls are often thicker (railroads may call for 1/2" or more), so check the plans.',
+  },
 ];
 
 /** Shapes other than round. Sizes in inches [equivalent round, rise, span]. */
@@ -196,8 +158,8 @@ export const LOCATE_COLORS = [
 export const ABBREVIATIONS = [
   ['INV', 'Invert: inside bottom of the pipe'], ['CR', 'Crown: inside top of the pipe'], ['TOP', 'Top of pipe (outside)'],
   ['RCP', 'Reinforced concrete pipe'], ['HERCP', 'Horizontal elliptical RCP'], ['RCAP', 'Reinforced concrete arch pipe'],
-  ['RCBC', 'Reinforced concrete box culvert'], ['PVC', 'Polyvinyl chloride'], ['DIP', 'Ductile iron pipe'], ['CIP', 'Cast iron pipe'],
-  ['VCP', 'Vitrified clay pipe'], ['ACP', 'Asbestos cement pipe'], ['HDPE', 'High density polyethylene'],
+  ['RCBC', 'Reinforced concrete box culvert'], ['PVC', 'Polyvinyl chloride'], ['STL', 'Steel pipe'], ['CSG', 'Casing (steel sleeve around a carrier pipe)'],
+  ['VCP', 'Vitrified clay pipe'], ['HDPE', 'High density polyethylene'],
   ['CPP', 'Corrugated plastic pipe'], ['PP', 'Polypropylene'], ['CMP', 'Corrugated metal pipe'], ['CMPA', 'CMP arch'],
   ['SDR / DR', 'OD ÷ wall; higher means a thinner wall'], ['PS', 'Pipe stiffness, psi'], ['FM', 'Force main'],
   ['SAN', 'Sanitary sewer'], ['STM', 'Storm sewer'], ['MH', 'Manhole'], ['CB', 'Catch basin'], ['CO', 'Cleanout'],
