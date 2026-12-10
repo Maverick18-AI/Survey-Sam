@@ -29,52 +29,102 @@ function areaText(j, a) {
 }
 const methodName = (m) => ({ interior: 'Interior angles', anglesRight: 'Angles right', directions: 'Bearings / azimuths' }[m] || m);
 
-/** Traverse: summary, sketch, courses, and adjusted coordinates. */
-export function traverseReport(j, t, r, { narrow = false, date = new Date() } = {}) {
+/**
+ * Traverse: summary, sketch, the unadjusted courses as measured, then the
+ * adjustment the traverse is set to (least squares, compass rule, or none).
+ * res = { r: computeTraverse(t), raw: unadjusted and unbalanced, ls: leastSquaresTraverse(t) or null }
+ */
+export function traverseReport(j, t, res, { narrow = false, date = new Date() } = {}) {
+  const { r, raw } = res.r ? res : { r: res, raw: null };
+  const mode = t.adjust === 'lsq' && res.ls ? 'lsq' : t.adjust === 'none' ? 'none' : 'compass';
+  const ls = mode === 'lsq' ? res.ls : null;
   const cd = j.coordDecimals ?? 3, u = unit(j), dl = dirLabel(j);
   const dir = (az) => formatDirection(az, j.dirMode, j.secDecimals);
   const ang = r.angular;
+  const area = ls ? ls.area : r.area;
   const blocks = [crewFields(date)];
   blocks.push({ type: 'kv', items: [
     ['Type', `${r.kind === 'loop' ? 'Closed loop' : 'Connecting'}, ${methodName(t.method)}`],
-    ['Adjustment', r.adjusted ? 'Compass rule' : 'None'],
+    ['Adjustment', { lsq: 'Least squares', compass: 'Compass rule', none: 'None' }[mode]],
     ['Precision', precisionText(r.precision)],
     ['Angular misclosure', ang ? `${formatSeconds(ang.misclosure)} (${ang.count} angles)` : 'No check'],
     ['Linear misclosure', `${fixed(r.linear, cd)} ${u}`],
     ['Error N / E', `${signed(r.errN, cd)} / ${signed(r.errE, cd)}`],
     ['Total length', `${fixed(r.perimeter, cd)} ${u}`],
-    [r.area != null ? 'Area' : 'Error direction', r.area != null ? areaText(j, r.area) : Number.isFinite(r.errorDir) ? dir(r.errorDir) : '—'],
+    [area != null ? 'Area' : 'Error direction', area != null ? areaText(j, area) : Number.isFinite(r.errorDir) ? dir(r.errorDir) : '—'],
   ] });
   for (const w of r.warnings || []) blocks.push({ type: 'text', text: `Warning: ${w}`, bold: true });
   if (ang && ang.measuredSum != null) blocks.push({ type: 'text', text: `Angle sum ${formatDMS(ang.measuredSum, 1)}, should be ${ang.expectedSum}°00'00" for ${ang.count} sides.`, gray: 0.35 });
-  const pts = r.points.map((p) => ({ x: p.e, y: p.n, label: p.name }));
-  const poly = r.points.map((p) => [p.e, p.n]);
+  const adjPts = ls ? ls.points : r.points;
+  const poly = adjPts.map((p) => [p.e, p.n]);
   if (r.kind === 'loop' && poly.length) poly.push(poly[0]);
-  blocks.push({ type: 'plot', poly, pts, caption: 'Adjusted traverse, not to a set scale', height: narrow ? 170 : 230 });
+  blocks.push({ type: 'plot', poly, pts: adjPts.map((p) => ({ x: p.e, y: p.n, label: p.name })), caption: `${mode === 'none' ? 'Unadjusted' : 'Adjusted'} traverse, not to a set scale`, height: narrow ? 170 : 230 });
 
   const angCol = r.method !== 'directions';
+  const course = (c) => `${c.from}-${c.to}`;
   const sumRow = (cells) => ({ cells, bold: true });
-  if (!narrow) {
-    blocks.push({ type: 'table', title: 'Courses', cols: [
-      { h: 'From' }, { h: 'To' }, ...(angCol ? [{ h: 'Bal. angle' }] : []), { h: dl }, { h: 'Distance', align: 'r' },
-      { h: 'Latitude', align: 'r' }, { h: 'Departure', align: 'r' }, { h: 'Corr. lat', align: 'r' }, { h: 'Corr. dep', align: 'r' },
-      { h: `Adj. ${dl.toLowerCase()}` }, { h: 'Adj. dist', align: 'r' }],
-    rows: [...r.courses.map((c) => ({ cells: [c.from, c.to, ...(angCol ? [formatDMS(c.angle, j.secDecimals)] : []), dir(c.az), fx(c.dist, cd),
-      fx(c.lat, cd), fx(c.dep, cd), fxs(c.corrLat, cd), fxs(c.corrDep, cd), dir(c.adjAz), fx(c.adjDist, cd)] })),
-    sumRow(['Sum', '', ...(angCol ? [''] : []), '', fx(r.perimeter, cd), fx(r.sumLat, cd), fx(r.sumDep, cd), fxs(-r.errN, cd), fxs(-r.errE, cd), '', ''])] });
-  } else {
-    const course = (c) => `${c.from}-${c.to}`;
-    blocks.push({ type: 'table', title: 'Courses', cols: [{ h: 'Course' }, ...(angCol ? [{ h: 'Bal. angle' }] : []), { h: dl }, { h: 'Distance', align: 'r' }],
-      rows: [...r.courses.map((c) => ({ cells: [course(c), ...(angCol ? [formatDMS(c.angle, j.secDecimals)] : []), dir(c.az), fx(c.dist, cd)] })),
-        sumRow(['Sum', ...(angCol ? [''] : []), '', fx(r.perimeter, cd)])] });
-    blocks.push({ type: 'table', title: 'Latitudes and departures', cols: [{ h: 'Course' }, { h: 'Lat', align: 'r' }, { h: 'Dep', align: 'r' }, { h: 'Corr lat', align: 'r' }, { h: 'Corr dep', align: 'r' }],
-      rows: [...r.courses.map((c) => ({ cells: [course(c), fx(c.lat, cd), fx(c.dep, cd), fxs(c.corrLat, cd), fxs(c.corrDep, cd)] })),
-        sumRow(['Sum', fx(r.sumLat, cd), fx(r.sumDep, cd), fxs(-r.errN, cd), fxs(-r.errE, cd)])] });
-    blocks.push({ type: 'table', title: 'Adjusted courses', cols: [{ h: 'Course' }, { h: `Adj. ${dl.toLowerCase()}` }, { h: 'Adj. dist', align: 'r' }],
-      rows: r.courses.map((c) => ({ cells: [course(c), dir(c.adjAz), fx(c.adjDist, cd)] })) });
+
+  // As measured: no angle balancing, no adjustment
+  if (raw) {
+    const miss = `N ${signed(raw.errN, cd)}  E ${signed(raw.errE, cd)}`;
+    if (!narrow) {
+      blocks.push({ type: 'table', title: 'Unadjusted (as measured)', cols: [{ h: 'From' }, { h: 'To' }, ...(angCol ? [{ h: 'Angle' }] : []), { h: dl }, { h: 'Distance', align: 'r' },
+        { h: 'Latitude', align: 'r' }, { h: 'Departure', align: 'r' }, { h: 'Northing', align: 'r' }, { h: 'Easting', align: 'r' }],
+      rows: [...raw.courses.map((c) => ({ cells: [c.from, c.to, ...(angCol ? [c.angle != null ? formatDMS(c.angle, j.secDecimals) : ''] : []), dir(c.az), fx(c.dist, cd), fx(c.lat, cd), fx(c.dep, cd), fx(c.n, cd), fx(c.e, cd)] })),
+        sumRow(['Sum', '', ...(angCol ? [''] : []), '', fx(raw.perimeter, cd), fx(raw.sumLat, cd), fx(raw.sumDep, cd), '', '']),
+        { note: `Misses closing by ${miss}` }] });
+    } else {
+      blocks.push({ type: 'table', title: 'Unadjusted (as measured)', cols: [{ h: 'Course' }, ...(angCol ? [{ h: 'Angle' }] : []), { h: dl }, { h: 'Distance', align: 'r' }],
+        rows: [...raw.courses.map((c) => ({ cells: [course(c), ...(angCol ? [c.angle != null ? formatDMS(c.angle, j.secDecimals) : ''] : []), dir(c.az), fx(c.dist, cd)] })),
+          sumRow(['Sum', ...(angCol ? [''] : []), '', fx(raw.perimeter, cd)])] });
+      blocks.push({ type: 'table', title: 'Unadjusted latitudes and departures', cols: [{ h: 'Course' }, { h: 'Lat', align: 'r' }, { h: 'Dep', align: 'r' }, { h: 'North', align: 'r' }, { h: 'East', align: 'r' }],
+        rows: [...raw.courses.map((c) => ({ cells: [course(c), fx(c.lat, cd), fx(c.dep, cd), fx(c.n, cd), fx(c.e, cd)] })),
+          sumRow(['Sum', fx(raw.sumLat, cd), fx(raw.sumDep, cd), '', '']), { note: `Misses closing by ${miss}` }] });
+    }
   }
-  blocks.push({ type: 'table', title: 'Adjusted coordinates', cols: [{ h: 'Point' }, { h: 'Northing', align: 'r' }, { h: 'Easting', align: 'r' }, { h: 'Description', wrap: true }],
-    rows: r.points.map((p) => ({ cells: [p.name, fx(p.n, cd), fx(p.e, cd), ''] })) });
+
+  if (mode === 'compass') {
+    if (!narrow) {
+      blocks.push({ type: 'table', title: 'Compass rule adjustment', cols: [
+        { h: 'From' }, { h: 'To' }, ...(angCol ? [{ h: 'Bal. angle' }] : []), { h: dl }, { h: 'Distance', align: 'r' },
+        { h: 'Latitude', align: 'r' }, { h: 'Departure', align: 'r' }, { h: 'Corr. lat', align: 'r' }, { h: 'Corr. dep', align: 'r' },
+        { h: `Adj. ${dl.toLowerCase()}` }, { h: 'Adj. dist', align: 'r' }],
+      rows: [...r.courses.map((c) => ({ cells: [c.from, c.to, ...(angCol ? [formatDMS(c.angle, j.secDecimals)] : []), dir(c.az), fx(c.dist, cd),
+        fx(c.lat, cd), fx(c.dep, cd), fxs(c.corrLat, cd), fxs(c.corrDep, cd), dir(c.adjAz), fx(c.adjDist, cd)] })),
+      sumRow(['Sum', '', ...(angCol ? [''] : []), '', fx(r.perimeter, cd), fx(r.sumLat, cd), fx(r.sumDep, cd), fxs(-r.errN, cd), fxs(-r.errE, cd), '', ''])] });
+    } else {
+      blocks.push({ type: 'table', title: 'Compass rule: balanced', cols: [{ h: 'Course' }, ...(angCol ? [{ h: 'Bal. angle' }] : []), { h: dl }, { h: 'Corr lat', align: 'r' }, { h: 'Corr dep', align: 'r' }],
+        rows: [...r.courses.map((c) => ({ cells: [course(c), ...(angCol ? [formatDMS(c.angle, j.secDecimals)] : []), dir(c.az), fxs(c.corrLat, cd), fxs(c.corrDep, cd)] })),
+          sumRow(['Sum', ...(angCol ? [''] : []), '', fxs(-r.errN, cd), fxs(-r.errE, cd)])] });
+      blocks.push({ type: 'table', title: 'Compass rule: adjusted courses', cols: [{ h: 'Course' }, { h: `Adj. ${dl.toLowerCase()}` }, { h: 'Adj. dist', align: 'r' }],
+        rows: r.courses.map((c) => ({ cells: [course(c), dir(c.adjAz), fx(c.adjDist, cd)] })) });
+    }
+  }
+
+  if (ls) {
+    blocks.push({ type: 'heading', text: 'Least squares adjustment' });
+    blocks.push({ type: 'kv', items: [
+      ['Std. error, unit weight', fixed(ls.sigma0, 2)],
+      ['Degrees of freedom', String(ls.dof)],
+      ['Chi-square test 95%', `${ls.pass ? 'Passes' : 'FAILS'} (${fixed(ls.vtpv, 2)})`],
+      ['Range', `${fixed(ls.chiLow, 2)} to ${fixed(ls.chiHigh, 2)}`],
+      ['Angle std. error', `${ls.settings.sigmaAngle}"`],
+      ['Distance std. error', `${ls.settings.sigmaDist} ${u} + ${ls.settings.ppm} ppm`],
+    ] });
+    if (ls.heldBearing) blocks.push({ type: 'text', text: 'The first course bearing is held, since interior angles give no orientation of their own.', gray: 0.35 });
+    blocks.push({ type: 'table', title: 'Adjusted courses', cols: [{ h: 'Course' }, { h: `Adj. ${dl.toLowerCase()}` }, { h: 'Adj. dist', align: 'r' }],
+      rows: ls.courses.map((c) => ({ cells: [course(c), dir(c.az), fx(c.dist, cd)] })) });
+    const val = (o, x) => (o.type === 'dist' ? fx(x, cd) : o.type === 'az' ? dir(x) : formatDMS(x, j.secDecimals));
+    const kindName = (o) => ({ dist: 'Dist', az: narrow ? 'Dir' : dl, angle: 'Angle' }[o.type]);
+    blocks.push({ type: 'table', title: 'Residuals (adjusted minus measured)', cols: [{ h: 'Measurement' }, ...(narrow ? [] : [{ h: 'Measured', align: 'r' }, { h: 'Adjusted', align: 'r' }]), { h: 'Residual', align: 'r' }, { h: 'v/sd', align: 'r' }],
+      rows: ls.observations.map((o) => ({ bold: Math.abs(o.std) > 3, cells: [`${kindName(o)} ${o.label}`, ...(narrow ? [] : [val(o, o.measured), val(o, o.adjusted)]),
+        o.type === 'dist' ? fxs(o.residual, cd) : `${fxs(o.residual, 1)}"`, fxs(o.std, 2)] })) });
+    blocks.push({ type: 'table', title: 'Adjusted coordinates', cols: [{ h: 'Point' }, { h: 'Northing', align: 'r' }, { h: 'Easting', align: 'r' }, { h: 'Std N', align: 'r' }, { h: 'Std E', align: 'r' }],
+      rows: ls.points.map((p) => ({ cells: [p.name, fx(p.n, cd), fx(p.e, cd), p.fixed ? 'held' : fx(p.sN, cd), p.fixed ? 'held' : fx(p.sE, cd)] })) });
+  } else {
+    blocks.push({ type: 'table', title: mode === 'none' ? 'Coordinates' : 'Adjusted coordinates', cols: [{ h: 'Point' }, { h: 'Northing', align: 'r' }, { h: 'Easting', align: 'r' }, { h: 'Description', wrap: true }],
+      rows: r.points.map((p) => ({ cells: [p.name, fx(p.n, cd), fx(p.e, cd), ''] })) });
+  }
   blocks.push({ type: 'notes', min: 4, fill: true });
   return { title: `Traverse: ${t.name}`, sub: sub(j, `Units ${u}`), footer: `Traverse ${t.name}`, blocks };
 }

@@ -17,6 +17,9 @@ Independent methods used:
   intersect  law of sines / law of cosines / perpendicular foot, not the app's algebra
   area       double meridian distance (DMD) method, not the app's shoelace
   traverse   deflection angles summed from the start, not chained course by course
+  least sq.  Gauss-Newton with a finite-difference Jacobian at 50 digits and an LU solve,
+             with angles modeled as interior/turned angles directly, not the app's
+             analytic partials and Cholesky
   leveling   exact fractions, rise-and-fall cross check, FGCS 1984 loop constants
   sewer      exact fractions for feet, inches and eighths
 """
@@ -655,6 +658,181 @@ def check_traverse():
             record(sec, ok, f'{kind}: perfect data did not reproduce the true figure')
 
 
+
+# ---------------------------------------------------------------- least squares
+
+def mp_azr(a, b):
+    """Azimuth from a to b in radians, 0..2pi."""
+    return atan2(b[1] - a[1], b[0] - a[0]) % (2 * pi)
+
+
+def lsq_oracle(fixed, free, line, obs, sig_a, sig_c, ppm):
+    """
+    Minimize sum((f(x) - l)^2 / sigma^2) by Gauss-Newton.
+    fixed: {idx: (N, E)}; free: [idx...]; line: None or (idx, N0, E0, az_rad).
+    obs: list of (kind, idx..., value) with value in radians or units.
+    """
+    idx_cols = {}
+    u = 0
+    if line:
+        idx_cols[line[0]] = ('s', u); u += 1
+    for k in free:
+        idx_cols[k] = ('ne', u); u += 2
+
+    def coords(x):
+        P = {k: (mpf(v[0]), mpf(v[1])) for k, v in fixed.items()}
+        if line:
+            k, n0, e0, az = line[:4]
+            P[k] = (n0 + x[idx_cols[k][1]] * cos(az), e0 + x[idx_cols[k][1]] * sin(az))
+        for k in free:
+            c = idx_cols[k][1]
+            P[k] = (x[c], x[c + 1])
+        return P
+
+    def model(x):
+        P = coords(x)
+        out = []
+        for o in obs:
+            if o[0] == 'dist':
+                a, b = P[o[1]], P[o[2]]
+                out.append(sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2))
+            elif o[0] == 'az':
+                out.append(mp_azr(P[o[1]], P[o[2]]))
+            else:   # ('turn', back, at, fore, value): clockwise turn from back to fore
+                out.append((mp_azr(P[o[2]], P[o[3]]) - mp_azr(P[o[2]], P[o[1]])) % (2 * pi))
+        return out
+
+    def sigma(o):
+        if o[0] == 'dist':
+            return sqrt(mpf(sig_c) ** 2 + (mpf(ppm) * o[-1] / 10 ** 6) ** 2)
+        return mpf(sig_a) * pi / 648000
+
+    def resid(lv, fv, o):
+        d = fv - lv
+        if o[0] != 'dist':
+            d = (d + pi) % (2 * pi) - pi
+        return d
+
+    x = mp.matrix(u, 1)
+    for k, (kind, c) in idx_cols.items():
+        if kind == 's':
+            x[c] = mpf(line[4])
+        else:
+            x[c], x[c + 1] = mpf(free_start[k][0]), mpf(free_start[k][1])
+    W = [1 / sigma(o) ** 2 for o in obs]
+    h = mpf(10) ** -22
+    for _ in range(30):
+        f0 = model(x)
+        r = [resid(o[-1], f, o) for o, f in zip(obs, f0)]
+        J = mp.matrix(len(obs), u)
+        for c in range(u):
+            x2 = x.copy(); x2[c] += h
+            f1 = model(x2)
+            for i, o in enumerate(obs):
+                J[i, c] = resid(f0[i], f1[i], o) / h
+        A = mp.matrix(u, u); g = mp.matrix(u, 1)
+        for i in range(len(obs)):
+            for a in range(u):
+                g[a] += J[i, a] * W[i] * -r[i]
+                for b in range(u):
+                    A[a, b] += J[i, a] * W[i] * J[i, b]
+        dx = mp.lu_solve(A, g)
+        x += dx
+        if max(abs(v) for v in dx) < mpf(10) ** -30:
+            break
+    f0 = model(x)
+    v = [resid(o[-1], f, o) for o, f in zip(obs, f0)]
+    vtpv = sum(vi ** 2 * w for vi, w in zip(v, W))
+    return coords(x), v, vtpv, len(obs) - u
+
+
+free_start = {}
+
+
+def check_lsq():
+    global free_start
+    sec = 'Least squares traverse adjustment'
+    cases, meta = [], []
+    SIG_A, SIG_C, PPM = 5, mpf('0.01'), 3
+    for trial in range(48):
+        n = rng.randint(3, 8)
+        pts = star_polygon(n)
+        if rng.random() < 0.5:
+            pts = pts[::-1]
+        cw = orientation_cw(pts)
+        P = [(mpf(a), mpf(b)) for a, b in pts]
+        true_az = [mp_az(P[(i + 1) % n][0] - P[i][0], P[(i + 1) % n][1] - P[i][1]) for i in range(n)]
+        true_d = [sqrt((P[(i + 1) % n][0] - P[i][0]) ** 2 + (P[(i + 1) % n][1] - P[i][1]) ** 2) for i in range(n)]
+        dist_txt = [f'{float(d) + rng.uniform(-0.03, 0.03):.3f}' for d in true_d]
+        mode = trial % 3
+        obs, fixed, line = [], {0: P[0]}, None
+        free_start = {k: P[k] for k in range(n)}
+        if mode == 0:
+            # Interior-angle loop with the first bearing held
+            ints = []
+            for i in range(n):
+                back, fore = true_az[i - 1] + 180, true_az[i]
+                ints.append((wrap360(back - fore) if cw else wrap360(fore - back)) + mpf(rng.uniform(-8, 8)) * SEC)
+            txts, vals = zip(*(ang_text(a) for a in ints))
+            first_txt, first_val = ang_text(true_az[0])
+            rows = [{'angle': tx, 'dist': d, 'to': str(i + 2)} for i, (tx, d) in enumerate(zip(txts, dist_txt))]
+            t = {'kind': 'loop', 'method': 'interior', 'turn': 'cw' if cw else 'ccw', 'startN': pts[0][0], 'startE': pts[0][1], 'firstDir': first_txt, 'rows': rows}
+            for i in range(n):
+                # an interior angle of a clockwise loop is the clockwise turn from the next station back to the previous one
+                b, a, f = (i + 1) % n, i, (i - 1) % n
+                if not cw:
+                    b, f = f, b
+                obs.append(('turn', b, a, f, radians(vals[i])))
+            line = (1, P[0][0], P[0][1], radians(first_val), true_d[0])
+            free = list(range(2, n))
+        elif mode == 1:
+            # Angles-right loop: backsight azimuth known, closing angle back to it
+            bs_txt, bs_val = ang_text(mpf(rng.uniform(0, 360)))
+            ar = [wrap360(true_az[0] - bs_val)] + [wrap360(true_az[i] - (true_az[i - 1] + 180)) for i in range(1, n)]
+            ar = [wrap360(a + mpf(rng.uniform(-6, 6)) * SEC) for a in ar]
+            close = wrap360(bs_val - (true_az[n - 1] + 180) + mpf(rng.uniform(-6, 6)) * SEC)
+            txts, vals = zip(*(ang_text(a) for a in ar))
+            ctxt, cval = ang_text(close)
+            rows = [{'angle': tx, 'dist': d, 'to': str(i + 2)} for i, (tx, d) in enumerate(zip(txts, dist_txt))]
+            t = {'kind': 'loop', 'method': 'anglesRight', 'startN': pts[0][0], 'startE': pts[0][1], 'bsDir': bs_txt, 'closeAngle': ctxt, 'rows': rows}
+            obs.append(('az', 0, 1, radians(wrap360(bs_val + vals[0]))))
+            for i in range(1, n):
+                obs.append(('turn', i - 1, i, (i + 1) % n, radians(vals[i])))
+            obs.append(('az', 0, n - 1, radians(wrap360(bs_val - cval))))
+            free = list(range(1, n))
+        else:
+            # Connecting traverse by azimuths, start and end held
+            m = n - 1
+            fixed[m] = P[m]
+            txts, vals = zip(*(ang_text(wrap360(true_az[i] + mpf(rng.uniform(-6, 6)) * SEC)) for i in range(m)))
+            rows = [{'dir': tx, 'dist': d, 'to': str(i + 2)} for i, (tx, d) in enumerate(zip(txts, dist_txt[:m]))]
+            t = {'kind': 'connecting', 'method': 'directions', 'startN': pts[0][0], 'startE': pts[0][1], 'endN': pts[m][0], 'endE': pts[m][1], 'rows': rows}
+            for i in range(m):
+                obs.append(('az', i, i + 1, radians(vals[i])))
+            free = list(range(1, m))
+        nn = n if mode != 2 else n - 1
+        for i in range(nn):
+            obs.append(('dist', i, (i + 1) % n, mpf(dist_txt[i])))
+        coords, v, vtpv, dof = lsq_oracle(fixed, free, line, obs, SIG_A, SIG_C, PPM)
+        cases.append({'fn': 'lsq.leastSquaresTraverse', 'args': [t, {'sigmaAngle': SIG_A, 'sigmaDist': str(SIG_C), 'ppm': PPM, 'units': 'ft'}]})
+        meta.append((mode, n, coords, vtpv, dof))
+    res = run_js(cases)
+    for (mode, n, coords, vtpv, dof), r in zip(meta, res):
+        label = ['interior loop', 'angles-right loop', 'connecting'][mode] + f' n={n}'
+        if 'error' in r:
+            record(sec, False, f'{label}: app refused: {r["error"]}')
+            continue
+        o = r['ok']
+        ok = all(near(p['n'], coords[k][0], mpf('1e-6')) and near(p['e'], coords[k][1], mpf('1e-6')) for k, p in enumerate(o['points']))
+        record(sec, ok, f'{label}: coordinates differ from the 50-digit adjustment')
+        record(sec, o['dof'] == dof, f'{label}: degrees of freedom {o["dof"]} vs {dof}')
+        record(sec, near(o['vtpv'], vtpv, mpf('1e-6') * max(1, vtpv)), f'{label}: vTPv {o["vtpv"]} vs {vtpv}')
+        record(sec, near(o['sigma0'], sqrt(vtpv / dof), mpf('1e-6')), f'{label}: sigma0 {o["sigma0"]} vs {sqrt(vtpv / dof)}')
+        # The adjusted figure is consistent: course lengths and directions come from the adjusted points
+        okc = all(near(c['dist'], sqrt((coords[(i + 1) % len(coords)][0] - coords[i][0]) ** 2 + (coords[(i + 1) % len(coords)][1] - coords[i][1]) ** 2), mpf('1e-6'))
+                  for i, c in enumerate(o['courses']) if mode != 2)
+        record(sec, okc, f'{label}: adjusted course distances do not match the adjusted points')
+
 # ---------------------------------------------------------------- leveling
 
 LOOP_MM = {'first1': 4, 'first2': 5, 'second1': 6, 'second2': 8, 'third': 12}   # FGCS 1984, loop/section-to-BM closure
@@ -891,7 +1069,7 @@ def check_rounding():
 # ---------------------------------------------------------------- main
 
 if __name__ == '__main__':
-    for fn in (check_angles, check_cogo, check_traverse, check_level, check_sewer, check_ties, check_rounding):
+    for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_sewer, check_ties, check_rounding):
         fn()
     total_fail = 0
     print(f'Survey Buddy independent math check (seed {seed}, {mp.dps}-digit reference)\n')

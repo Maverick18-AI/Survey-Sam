@@ -60,7 +60,7 @@ export function newTraverse(name = 'Traverse 1') {
     kind: 'loop',
     method: 'interior',
     turn: 'cw',
-    adjust: 'compass',
+    adjust: 'lsq',
     startName: '1', startN: '', startE: '',
     firstDir: '', bsDir: '',
     endName: '', endN: '', endE: '',
