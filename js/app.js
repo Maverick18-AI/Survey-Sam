@@ -12,6 +12,7 @@ import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist 
 import { PAPERS, reportPDF } from './sheet.js';
 import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
+import { renderPipes, pipesIcon } from './pipes-view.js';
 
 // ---------- state ----------
 const data = store.load();
