@@ -22,6 +22,8 @@ Independent methods used:
              analytic partials and Cholesky
   leveling   exact fractions, rise-and-fall cross check, FGCS 1984 loop constants
   sewer      exact fractions for feet, inches and eighths
+  stadia     inclined sight as slope distance K*s*cos(a) + C, then resolved by cos/sin,
+             not the app's cos^2 / sin(2a) forms; level sight balance by exact fractions
 """
 import json
 import random
@@ -923,6 +925,122 @@ def check_level():
                         f'elevs {[x["elev"] for x in o["rows"]][:5]} vs {[float(e) for e, _ in elev][:5]}')
 
 
+# ---------------------------------------------------------------- stadia
+
+BAL_M = {'first1': (2, 4, 50), 'first2': (5, 10, 60), 'second1': (5, 10, 60), 'second2': (10, 10, 70), 'third': (10, 10, 90)}  # FGCS 1984
+
+
+def check_stadia():
+    sec = 'Stadia: distance, inclined sights, middle hair, level sight balance'
+    cases, meta = [], []
+    for trial in range(1500):
+        units = rng.choice(['ft', 'm'])
+        bottom = F(rng.randint(0, 9000), 1000)
+        top = bottom + F(rng.randint(5, 4000), 1000)
+        if rng.random() < 0.3:
+            top, bottom = bottom, top
+        K = rng.choice([F(100), F(100), F(rng.randint(5000, 20000), 100)])
+        C = rng.choice([F(0), F(0), F(rng.randint(0, 150), 100)])
+        kind = rng.choice(['none', 'vertical', 'zenith'])
+        alpha = mpf(0)
+        angle = None
+        if kind != 'none':
+            a = F(rng.randint(-300000, 300000), 10000)   # -30 to +30 degrees
+            alpha = mpf(a.numerator) / a.denominator
+            angle = float(a) if kind == 'vertical' else float(90 - a)
+        tol = F(3, 1000) if units == 'm' else F(1, 100)
+        mean = (top + bottom) / 2
+        mid = mean + F(rng.randint(-20, 20), 1000)
+        stz = F(rng.randint(0, 99999), 100)
+        hi = F(rng.randint(400, 600), 100)
+        s = abs(top - bottom)
+        # Rod held plumb: the interval square to the line of sight is s*cos(a)
+        D = mpf(K) * mpf(s.numerator) / s.denominator * cos(radians(alpha)) + mpf(C)
+        H, V = D * cos(radians(alpha)), D * sin(radians(alpha))
+        args = {'top': str(float(top)), 'bottom': str(float(bottom)), 'middle': str(float(mid)), 'K': str(float(K)), 'C': str(float(C)), 'units': units}
+        if angle is not None:
+            args['angle'] = angle
+            args['angleKind'] = kind
+        cases.append({'fn': 'stadia.stadia', 'args': [args]})
+        meta.append((H, V, D, mid - mean, abs(mid - mean) <= tol, mean, mid, stz, hi, args))
+    res = run_js(cases)
+    el_cases = []
+    for (H, V, D, md, mok, mean, mid, stz, hi, args), r in zip(meta, res):
+        if 'error' in r:
+            record(sec, False, f'app refused a valid stadia shot {args}: {r["error"]}')
+            continue
+        o = r['ok']
+        ok = near(o['horizontal'], H, mpf('1e-9')) and near(o['vertical'], V, mpf('1e-9')) and near(o['slope'], D, mpf('1e-9'))
+        ok &= near(o['midDiff'], mpf(md.numerator) / md.denominator, mpf('1e-9')) and o['midOk'] == mok
+        record(sec, ok, f'stadia mismatch {args}: H {o["horizontal"]} vs {H}, V {o["vertical"]} vs {V}, mid {o["midOk"]} vs {mok}')
+        el_cases.append(({'fn': 'stadia.stadiaElevation', 'args': [o, str(float(stz)), str(float(hi))]}, mpf(stz) + mpf(hi) + V - mpf(mid.numerator) / mid.denominator))
+    for (c, want), r in zip(el_cases, run_js([c for c, _ in el_cases])):
+        record(sec, 'ok' in r and near(r['ok'], want, mpf('1e-9')), f'rod elevation {r} vs {want}')
+
+    # Level books with hairs on every sight
+    cases, meta = [], []
+    for trial in range(300):
+        units = rng.choice(['ft', 'm'])
+        order = rng.choice(list(BAL_M))
+        K, C = rng.choice([(F(100), F(0)), (F(100), F(1)), (F(9950, 100), F(0))])
+
+        def hairs(reading):
+            half = F(rng.randint(50, 1500), 1000)
+            off = F(rng.choice([0, 0, 0, rng.randint(-15, 15)]), 1000)
+            return reading + half + off, reading - half + off, 2 * half, off
+        nsetups = rng.randint(1, 10)
+        rows = [{'sta': 'BM1'}]
+        bs_len, fs_len, mids = [], [], []
+        for k in range(nsetups):
+            bs = r3() + 5
+            t, b, s, off = hairs(bs)
+            rows[-1].update({'bs': bs, 'bT': t, 'bB': b})
+            bs_len.append(K * s + C)
+            mids.append(off)
+            for _ in range(rng.choice([0, 1])):
+                v = r3() + 5
+                t, b, s, off = hairs(v)
+                rows.append({'sta': f'SS{k}', 'is': v, 'fT': t, 'fB': b})
+                mids.append(off)
+            fs = r3() + 5
+            t, b, s, off = hairs(fs)
+            rows.append({'sta': f'TP{k + 1}', 'fs': fs, 'fT': t, 'fB': b})
+            fs_len.append(K * s + C)
+            mids.append(off)
+        tol = F(3, 1000) if units == 'm' else F(1, 100)
+        fails = sum(1 for m in mids if abs(m) > tol)
+        diffs = [b - f for b, f in zip(bs_len, fs_len)]
+        cum = [sum(diffs[:i + 1]) for i in range(len(diffs))]
+        conv = 1 if units == 'm' else 1 / mpf('0.3048')
+        lim = BAL_M[order]
+        length = sum(bs_len) + sum(fs_len)
+        km = mpf(length) / 1000 if units == 'm' else mpf(length) * mpf('0.3048') / 1000
+        allow = mpf(LOOP_MM[order]) / 1000 * sqrt(km) * conv
+        fstr = lambda x: f'{float(x):.3f}'
+        lv = {'startElev': '100', 'kind': 'loop', 'units': units, 'order': order, 'length': '', 'stadia': 'on',
+              'stadiaK': str(float(K)), 'stadiaC': str(float(C)),
+              'rows': [{k2: (fstr(v) if isinstance(v, F) else v) for k2, v in r.items()} for r in rows]}
+        cases.append({'fn': 'level.computeLevel', 'args': [lv]})
+        meta.append((bs_len, fs_len, diffs, cum, length, allow, fails, conv, lim))
+    for (bs_len, fs_len, diffs, cum, length, allow, fails, conv, lim), r in zip(meta, run_js(cases)):
+        if 'error' in r:
+            record(sec, False, f'app refused a level book with stadia: {r["error"]}')
+            continue
+        o = r['ok']
+        st = o['stadia']
+        fq = lambda x: mpf(x.numerator) / x.denominator
+        ok = len(st['setups']) == len(diffs)
+        for x, b, f, d, c in zip(st['setups'], bs_len, fs_len, diffs, cum):
+            ok &= near(x['bs'], fq(b), mpf('1e-9')) and near(x['fs'], fq(f), mpf('1e-9'))
+            ok &= near(x['diff'], fq(d), mpf('1e-9')) and near(x['cum'], fq(c), mpf('1e-9'))
+            ok &= x['setupOk'] == (abs(fq(d)) <= lim[0] * conv) and x['cumOk'] == (abs(fq(c)) <= lim[1] * conv)
+            ok &= x['sightOk'] == (max(fq(b), fq(f)) <= lim[2] * conv)
+        ok &= near(st['length'], fq(length), mpf('1e-9')) and o['lengthSource'] == 'stadia'
+        ok &= near(o['length'], fq(length), mpf('1e-9')) and near(o['allowable'], allow, mpf('1e-12'))
+        ok &= st['midFails'] == fails
+        record(sec, ok, f'level stadia mismatch: length {st["length"]} vs {float(length)}, fails {st["midFails"]} vs {fails}')
+
+
 # ---------------------------------------------------------------- sewer
 
 def check_sewer():
@@ -1069,7 +1187,7 @@ def check_rounding():
 # ---------------------------------------------------------------- main
 
 if __name__ == '__main__':
-    for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_sewer, check_ties, check_rounding):
+    for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_stadia, check_sewer, check_ties, check_rounding):
         fn()
     total_fail = 0
     print(f'Survey Buddy independent math check (seed {seed}, {mp.dps}-digit reference)\n')

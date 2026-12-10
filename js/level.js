@@ -10,6 +10,8 @@
 // The first row is the starting benchmark and needs a backsight.
 // A turning point row has a foresight and then a backsight from the next setup.
 
+import { levelStadia } from './stadia.js';
+
 export class LevelError extends Error {}
 
 const num = (v) => {
@@ -88,6 +90,8 @@ export function computeLevel(l) {
       throw new LevelError(`${name}: enter a BS, FS or IS reading.`);
     }
     const row = { sta: name, desc: r.desc || '', bs: has(r.bs) ? bs : null, fs: has(r.fs) ? fs : null, is: has(r.is) ? is : null, hi: null, elev, kind, setup: setups };
+    // The raw row, for the optional stadia hairs; hidden so results stay plain data
+    Object.defineProperty(row, 'src', { value: r, enumerable: false });
     if (has(r.bs)) { hi = elev + bs; sumBS += bs; row.hi = hi; }
     out.push(row);
   });
@@ -106,7 +110,10 @@ export function computeLevel(l) {
   else if (has(l.endElev)) knownEnd = num(l.endElev);
   const mis = Number.isFinite(knownEnd) ? computedEnd - knownEnd : NaN;
 
-  const length = num(l.length);
+  // Optional stadia hairs give the sight lengths, their balance, and the run length
+  const stadia = (l.stadia === true || l.stadia === 'on') ? levelStadia(out, { K: l.stadiaK, C: l.stadiaC, units: l.units || 'ft', order: l.order }) : null;
+  let length = num(l.length), lengthSource = 'entered';
+  if (!(length > 0) && stadia && stadia.complete) { length = stadia.length; lengthSource = 'stadia'; }
   const allow = Number.isFinite(mis) ? allowable(l.order || 'third', length, l.units || 'ft', num(l.customK)) : NaN;
   const pass = Number.isFinite(allow) ? Math.abs(mis) <= allow : null;
 
@@ -118,5 +125,5 @@ export function computeLevel(l) {
     r.adjElev = r.elev + r.corr;
   });
 
-  return { rows: out, setups, arithmetic, computedEnd, knownEnd, misclosure: mis, allowable: allow, pass, length, adjusted: adjust };
+  return { rows: out, setups, arithmetic, computedEnd, knownEnd, misclosure: mis, allowable: allow, pass, length, lengthSource, adjusted: adjust, stadia };
 }

@@ -277,3 +277,11 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
   .home-band { border-radius: 0; margin-inline: calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding-inline: max(16px, env(safe-area-inset-left, 0px)); }
 }
 @media print { .home-band { display: none; } }
+
+/* Level book: optional stadia hairs on a line under each reading */
+.stadia-row td { border-top: 0; padding-top: 0; }
+.hairs { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+.hair-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hair { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; color: var(--muted, inherit); margin: 0; }
+.entry .hair input { min-width: 0; width: 6.5em; }
+details.tips { border-left: 3px solid var(--accent); padding: 4px 0 4px 10px; }

@@ -13,6 +13,7 @@ import { PAPERS, reportPDF } from './sheet.js';
 import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
 import { renderPipes, pipesIcon } from './pipes-view.js';
+import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
 
 // ---------- state ----------
 const data = store.load();
@@ -287,7 +288,7 @@ function viewJob() {
       ${tool('new-trav', '', icons.trav, 'Traverse', 'Closure, precision, compass rule, coordinates and area')}
       ${tool('new-lev', '', icons.level, 'Level run', 'BS / FS book, elevations, misclosure and adjustment')}
       ${tool('new-sew', '', icons.sewer, 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow')}
-      ${tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angle converter')}
+      ${tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angles, stadia')}
       ${tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import or export CSV`)}
       ${tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`)}
       ${tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`)}
@@ -648,6 +649,10 @@ function reportText() {
 }
 
 
+// ---------- stadia guidance (level runs and the COGO stadia tab) ----------
+const stadiaTips = (open = false) => `<details class="tips"${open ? ' open' : ''}><summary class="small"><b>How to get good stadia readings</b></summary>
+  <ol class="small" style="margin:8px 0 0;padding-left:1.2em;display:grid;gap:4px">${STADIA_TIPS.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></details>`;
+
 // ---------- level runs ----------
 function viewLevel() {
   const j = job(), l = lev();
@@ -664,10 +669,15 @@ function viewLevel() {
         <div class="grid2">
           <label>Starting benchmark elevation (${u})<input id="l-se" class="num" inputmode="decimal" data-l="startElev" value="${esc(l.startElev)}"></label>
           ${l.kind === 'connecting' ? `<label>Closing benchmark elevation (${u})<input id="l-ee" class="num" inputmode="decimal" data-l="endElev" value="${esc(l.endElev)}"></label>` : ''}
-          <label>Run length (${u}) <span class="hint">For the allowable error</span><input id="l-len" class="num" inputmode="decimal" data-l="length" value="${esc(l.length)}"></label>
+          <label>Run length (${u}) <span class="hint">${l.stadia === 'on' ? 'Leave blank to use the stadia sight lengths' : 'For the allowable error'}</span><input id="l-len" class="num" inputmode="decimal" data-l="length" value="${esc(l.length)}"></label>
           <label>Standard<select id="l-order" data-l="order">${Object.entries(ORDERS).map(([k, o]) => `<option value="${k}" ${l.order === k ? 'selected' : ''}>${o.label}${o.mm ? ` (${o.mm} mm √km)` : ''}</option>`).join('')}</select></label>
           ${l.order === 'ft' ? `<label>Constant <span class="hint">${j.units === 'm' ? 'mm × √km' : 'ft × √miles, e.g. 0.05'}</span><input id="l-k" class="num" inputmode="decimal" data-l="customK" value="${esc(l.customK)}"></label>` : ''}
         </div>
+        <div class="row between"><span><b>Stadia hairs</b> <span class="hint">Optional. Gives sight lengths, balance and run length</span></span>${seg('stadia', l.stadia === 'on' ? 'on' : 'off', [['off', 'Off'], ['on', 'On']])}</div>
+        ${l.stadia === 'on' ? `<div class="grid2">
+          <label>Stadia factor K <span class="hint">Usually 100</span><input id="l-sk" class="num" inputmode="decimal" data-l="stadiaK" value="${esc(l.stadiaK ?? '')}" placeholder="${STADIA_DEFAULTS.K}"></label>
+          <label>Stadia constant C (${u}) <span class="hint">0 for modern levels</span><input id="l-sc" class="num" inputmode="decimal" data-l="stadiaC" value="${esc(l.stadiaC ?? '')}" placeholder="${STADIA_DEFAULTS.C}"></label>
+        </div>${stadiaTips()}` : ''}
       </div>
       <div class="panel stack">
         <div class="row between"><h3>Level book</h3><span class="small muted">Rod readings in ${u}</span></div>
@@ -682,7 +692,7 @@ function viewLevel() {
               <td><input id="lr${i}-is" class="w-dist" inputmode="decimal" data-lrow="${i}" data-f="is" value="${esc(r.is)}" ${i === 0 ? 'disabled placeholder="—"' : ''}></td>
               <td><input id="lr${i}-d" style="min-width:140px" data-lrow="${i}" data-f="desc" value="${esc(r.desc)}"></td>
               <td><button class="ghost icon-btn" data-act="del-lrow" data-i="${i}" aria-label="Remove row ${i + 1}">✕</button></td>
-            </tr>`).join('')}</tbody>
+            </tr>${l.stadia === 'on' ? stadiaRow(r, i) : ''}`).join('')}</tbody>
           </table>
         </div>
         <div class="row">
@@ -700,6 +710,16 @@ function viewLevel() {
   renderLevelResults();
 }
 
+// The stadia hairs for one row of the level book, on a line of their own under it.
+// Back hairs go with the BS; fore hairs go with the FS or the side shot (IS).
+function stadiaRow(r, i) {
+  const hair = (f, label) => `<label class="hair">${label}<input id="lr${i}-${f}" class="w-dist" inputmode="decimal" data-lrow="${i}" data-f="${f}" value="${esc(r[f] ?? '')}"></label>`;
+  return `<tr class="stadia-row"><td></td><td colspan="6"><div class="hairs">
+    <span class="hair-group"><span class="small muted">BS hairs</span>${hair('bT', 'Top')}${hair('bB', 'Bottom')}</span>
+    ${i === 0 ? '' : `<span class="hair-group"><span class="small muted">FS / IS hairs</span>${hair('fT', 'Top')}${hair('fB', 'Bottom')}</span>`}
+  </div></td></tr>`;
+}
+
 let lastLevel = null;
 function renderLevelResults() {
   const j = job(), l = lev(), u = unit(j);
@@ -707,7 +727,7 @@ function renderLevelResults() {
   if (!el) return;
   document.querySelectorAll('[data-lrow]').forEach((inp) => {
     const f = inp.dataset.f, v = inp.value.trim();
-    inp.setAttribute('aria-invalid', ['bs', 'fs', 'is'].includes(f) && !!v && !Number.isFinite(num(v)));
+    inp.setAttribute('aria-invalid', ['bs', 'fs', 'is', 'bT', 'bB', 'fT', 'fB'].includes(f) && !!v && !Number.isFinite(num(v)));
   });
   let r;
   try { r = computeLevel({ ...l, units: j.units }); }
@@ -726,7 +746,7 @@ function renderLevelResults() {
     <div class="metrics">
       <div class="metric hero"><div><div class="k">Misclosure</div><div class="v">${hasMis ? `${fxs(r.misclosure, d)} ${u}` : 'No closing elevation'}</div></div>${pill}</div>
       <div class="metric"><div class="k">Allowable</div><div class="v">${Number.isFinite(r.allowable) ? `±${fx(r.allowable, d)} ${u}` : '—'}</div>
-        <div class="s">${Number.isFinite(r.allowable) ? (ORDERS[l.order] || ORDERS.third).label : 'Enter the run length'}</div></div>
+        <div class="s">${Number.isFinite(r.allowable) ? `${(ORDERS[l.order] || ORDERS.third).label}${r.lengthSource === 'stadia' ? `, run length ${fx(r.length, 1)} ${u} from stadia` : ''}` : 'Enter the run length'}</div></div>
       <div class="metric"><div class="k">Closing elevation</div><div class="v">${fx(r.computedEnd, d)}</div>
         <div class="s">${Number.isFinite(r.knownEnd) ? `Known ${fx(r.knownEnd, d)}` : ''}</div></div>
       <div class="metric"><div class="k">ΣBS − ΣFS</div><div class="v">${fxs(r.arithmetic.diff, d)}</div>
@@ -743,6 +763,7 @@ function renderLevelResults() {
         <td class="n">${fx(x.elev, d)}</td><td class="n">${fxs(x.corr, d)}</td><td class="n"><b>${fx(x.adjElev, d)}</b></td><td class="t">${esc(x.desc)}</td></tr>`).join('')}
         <tr><td class="t"><b>Sum</b></td><td class="n">${fx(r.arithmetic.sumBS, d)}</td><td></td><td class="n">${fx(r.arithmetic.sumFS, d)}</td><td colspan="5"></td></tr>
       </tbody></table></div>
+    ${r.stadia ? stadiaResults(r, u) : ''}
     <div class="row no-print">
       <button class="primary" data-act="lev-pts">Update point elevations</button>
       <button data-act="pdf" data-kind="lev">Save PDF</button>
@@ -752,6 +773,35 @@ function renderLevelResults() {
       <div class="row" style="margin-top:8px"><button data-act="lev-report">Copy report</button>${inFrame ? '' : '<button data-act="print">Print</button>'}</div>
     </details>
     <p class="hint" style="margin:0">Update point elevations writes each adjusted elevation into the job's point with the same name, when there is one.</p>
+  </div>`;
+}
+
+// Sight lengths from the stadia hairs: balance per setup, side shots and the middle hair check
+function stadiaResults(r, u) {
+  const s = r.stadia, lim = s.limits;
+  const flag = (ok, txt) => ok === false ? ` <span class="pill bad">${txt}</span>` : '';
+  const sides = r.rows.filter((x) => x.is != null && x.fsStadia && !x.fsStadia.error);
+  const misreads = r.rows.flatMap((x) => [[x, x.bsStadia, 'BS'], [x, x.fsStadia, x.fs != null ? 'FS' : 'IS']])
+    .filter(([, p]) => p && !p.error && p.midOk === false);
+  return `<div class="stack" style="gap:8px">
+    <h3 style="margin:0">Stadia sight lengths</h3>
+    ${s.errors.length ? `<div class="notice">${s.errors.map(esc).join('<br>')}</div>` : ''}
+    ${misreads.length ? `<div class="notice">Middle hair is more than ${fx(s.tolerance, 3)} ${u} from (top + bottom) ÷ 2 at ${misreads.map(([x, p, k]) => `${esc(x.sta)} ${k} (off ${fxs(p.midDiff, 3)})`).join(', ')}. Read all three hairs again.</div>` : ''}
+    <div class="metrics">
+      <div class="metric"><div class="k">ΣBS − ΣFS lengths</div><div class="v">${Number.isFinite(s.imbalance) ? `${fxs(s.imbalance, 1)} ${u}` : '—'}</div>
+        <div class="s">${fx(s.sumBS, 1)} − ${fx(s.sumFS, 1)}</div></div>
+      <div class="metric"><div class="k">Run length</div><div class="v">${Number.isFinite(s.length) ? `${fx(s.length, 1)} ${u}` : '—'}</div>
+        <div class="s">${s.complete ? 'BS + FS sight lengths' : 'Enter hairs for every BS and FS'}</div></div>
+      <div class="metric"><div class="k">Middle hair check</div><div class="v">${s.midChecked ? (s.midFails ? `${s.midFails} of ${s.midChecked} off` : 'Checks') : '—'}</div>
+        <div class="s">Within ${fx(s.tolerance, 3)} ${u}</div></div>
+    </div>
+    ${s.setups.length ? `<div class="scroll"><table>
+      <thead><tr><th>Setup</th><th class="n">BS length</th><th class="n">FS length</th><th class="n">Diff</th><th class="n">Running</th></tr></thead>
+      <tbody>${s.setups.map((x) => `<tr><td class="t">${x.n}. ${esc(x.from)} → ${esc(x.to)}</td>
+        <td class="n">${Number.isFinite(x.bs) ? fx(x.bs, 1) : '—'}</td><td class="n">${Number.isFinite(x.fs) ? fx(x.fs, 1) : '—'}${flag(x.sightOk, 'long')}</td>
+        <td class="n">${Number.isFinite(x.diff) ? fxs(x.diff, 1) : '—'}${flag(x.setupOk, 'over')}</td><td class="n">${Number.isFinite(x.cum) ? fxs(x.cum, 1) : '—'}${flag(x.cumOk, 'over')}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${sides.length ? `<p class="small" style="margin:0">Side shot distances: ${sides.map((x) => `${esc(x.sta)} ${fx(x.fsStadia.dist, 1)} ${u}`).join(' · ')}</p>` : ''}
+    <p class="hint" style="margin:0">Balance limits for ${esc((ORDERS[lim.order] || ORDERS.third).label.toLowerCase())} (FGCS 1984): ${fx(lim.setup, 1)} ${u} per setup, ${fx(lim.section, 1)} ${u} running, sights up to ${fx(lim.sight, 0)} ${u}.</p>
   </div>`;
 }
 
@@ -765,6 +815,13 @@ function levelReportText() {
   L.push('');
   L.push(['Station', 'BS', 'HI', 'FS', 'IS', 'Elev', 'Corr', 'Adj elev', 'Note'].join('\t'));
   r.rows.forEach((x) => L.push([x.sta, x.bs != null ? fx(x.bs) : '', x.hi != null ? fx(x.hi) : '', x.fs != null ? fx(x.fs) : '', x.is != null ? fx(x.is) : '', fx(x.elev), fxs(x.corr), fx(x.adjElev), x.desc].join('\t')));
+  if (r.stadia) {
+    const s = r.stadia;
+    L.push('', `STADIA SIGHT LENGTHS (K ${l.stadiaK || STADIA_DEFAULTS.K}, C ${l.stadiaC || STADIA_DEFAULTS.C})`);
+    L.push(['Setup', 'BS length', 'FS length', 'Diff', 'Running'].join('\t'));
+    s.setups.forEach((x) => L.push([`${x.n}. ${x.from} - ${x.to}`, fx(x.bs, 1), fx(x.fs, 1), fxs(x.diff, 1), fxs(x.cum, 1)].join('\t')));
+    L.push(`Sum BS lengths ${fx(s.sumBS, 1)}  Sum FS lengths ${fx(s.sumFS, 1)}  Run length ${Number.isFinite(s.length) ? fx(s.length, 1) + ' ' + u : 'incomplete'}  Middle hair check: ${s.midFails ? s.midFails + ' of ' + s.midChecked + ' off' : 'OK'}`);
+  }
   return L.join('\n');
 }
 
@@ -1228,12 +1285,22 @@ function viewCogo() {
       + `<label>New point # <span class="hint">To save the result</span><input id="c-newP" data-c="newP" value="${esc(c.newP || '')}"></label>`;
   }
   if (tab === 'convert') body = `${f('ang', 'Angle or direction', '45.3015, 45 30 15, 45.5d or N45.3015E', 'text')}`;
+  if (tab === 'stadia') {
+    const ak = c.sak || 'level';
+    body = `<div class="grid3">${f('sT', `Top hair (${unit(j)})`)}${f('sM', 'Middle hair', 'optional')}${f('sB', `Bottom hair (${unit(j)})`)}</div>
+      <div class="row">${seg('sak', ak, [['level', 'Level sight'], ['vertical', 'Vertical angle'], ['zenith', 'Zenith angle']])}</div>
+      ${ak === 'level' ? '' : `<div class="grid2">${f('sA', ak === 'zenith' ? 'Zenith angle' : 'Vertical angle (+ up, − down)', ak === 'zenith' ? '93.1500 or 93 15 00' : '-3.1500 or -3 15 00', 'text')}</div>`}
+      <div class="grid2">${f('sK', 'Stadia factor K', String(STADIA_DEFAULTS.K))}${f('sC', `Stadia constant C (${unit(j)})`, String(STADIA_DEFAULTS.C))}</div>
+      <details${c.sZ || c.sHI ? ' open' : ''}><summary class="small"><b>Elevation of the rod point</b> <span class="hint">optional</span></summary>
+        <div class="grid2" style="margin-top:8px">${f('sZ', `Instrument station elevation (${unit(j)})`)}${f('sHI', `Instrument height (${unit(j)})`, 'height of the instrument above the station')}</div></details>
+      ${stadiaTips(!c.sT && !c.sB)}`;
+  }
 
   $main.innerHTML = `
   <div class="split">
     <div class="stack">
       <div><div class="eyebrow">COGO</div><h1>Calculators</h1></div>
-      <div class="tabs" role="tablist">${[['inverse', 'Inverse'], ['forward', 'Point by direction'], ['intersect', 'Intersection'], ['convert', 'Angle converter']].map(([k, l]) =>
+      <div class="tabs" role="tablist">${[['inverse', 'Inverse'], ['forward', 'Point by direction'], ['intersect', 'Intersection'], ['convert', 'Angle converter'], ['stadia', 'Stadia distance']].map(([k, l]) =>
         `<button role="tab" aria-selected="${tab === k}" data-act="cogo-tab" data-tab="${k}">${l}</button>`).join('')}</div>
       <div class="panel stack">${body}</div>
       <datalist id="pt-list">${j.points.map((p) => `<option value="${esc(p.name)}">${esc(p.desc || '')}</option>`).join('')}</datalist>
@@ -1300,6 +1367,27 @@ function renderCogo() {
       if (!sols.length) { el.innerHTML = need('No solution. The line misses that circle.'); return; }
     }
     el.innerHTML = wrap(`<div class="metrics">${sols.map((p, i) => ptRow(p, p.label, i)).join('')}</div>`);
+  }
+  if (tab === 'stadia') {
+    if (!String(c.sT || '').trim() || !String(c.sB || '').trim()) { el.innerHTML = need('Enter the top and bottom hair readings.'); return; }
+    const ak = c.sak || 'level';
+    const angle = ak === 'level' ? undefined : parseAngle(c.sA);
+    if (ak !== 'level' && !Number.isFinite(angle)) { el.innerHTML = need(`Enter the ${ak} angle, such as ${ak === 'zenith' ? '93.1500' : '-3.1500'}.`); return; }
+    let r;
+    try { r = stadia({ top: c.sT, bottom: c.sB, middle: c.sM, K: c.sK, C: c.sC, angle, angleKind: ak, units: j.units }); }
+    catch (e) { el.innerHTML = need(esc(e instanceof StadiaError ? e.message : 'Those readings could not be read.')); return; }
+    const u = unit(j), elev = stadiaElevation(r, c.sZ, c.sHI);
+    el.innerHTML = wrap(`<div class="metrics">
+      <div class="metric hero"><div><div class="k">Horizontal distance</div><div class="v">${fx(r.horizontal, 2)} ${u}</div></div></div>
+      <div class="metric"><div class="k">Rod interval</div><div class="v">${fx(r.intercept, 3)}</div><div class="s">× K ${fx(r.K, 0)}${r.C ? ` + C ${fx(r.C, 2)}` : ''}</div></div>
+      ${ak === 'level' ? '' : `<div class="metric"><div class="k">Distance along the sight</div><div class="v">${fx(r.slope, 2)} ${u}</div></div>
+      <div class="metric"><div class="k">Vertical difference</div><div class="v">${fxs(r.vertical, 2)} ${u}</div><div class="s">Instrument to the middle hair, α ${formatDMS(r.alpha, 0)}</div></div>`}
+      <div class="metric"><div class="k">Middle hair check</div><div class="v">${r.midOk == null ? '—' : r.midOk ? 'Checks' : 'Misread?'}</div>
+        <div class="s">(Top + bottom) ÷ 2 = ${fx(r.mean, 3)}${Number.isFinite(r.midDiff) ? `, middle off ${fxs(r.midDiff, 3)}` : ''}</div></div>
+      ${Number.isFinite(elev) ? `<div class="metric"><div class="k">Rod point elevation</div><div class="v">${fx(elev, 2)}</div><div class="s">Station + instrument height + V − ${Number.isFinite(r.middle) ? 'middle hair' : 'mean of hairs'}</div></div>` : ''}
+    </div>
+    ${r.midOk === false ? `<div class="notice">The middle hair is more than ${fx(r.tolerance, 3)} ${u} from the mean of the top and bottom hairs. One of the three readings is probably wrong; read them again.</div>` : ''}
+    <p class="hint" style="margin:0">Stadia is good to about 1:300 to 1:1,000, so ${fx(r.horizontal, 0)} ${u} is roughly ±${fx(r.horizontal / 1000, 1)} to ±${fx(r.horizontal / 300, 1)} ${u}.</p>`);
   }
   if (tab === 'convert') {
     const s = String(c.ang || '').trim();

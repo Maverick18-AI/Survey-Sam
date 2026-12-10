@@ -136,7 +136,7 @@ export function levelReport(j, l, r, { narrow = false, date = new Date() } = {})
   const blocks = [crewFields(date)];
   blocks.push({ type: 'kv', items: [
     ['Run', `${l.kind === 'loop' ? 'Closed loop' : 'BM to BM'}, ${r.setups} setups`],
-    ['Length', Number.isFinite(r.length) ? `${r.length} ${u}` : 'Not given'],
+    ['Length', Number.isFinite(r.length) ? `${r.lengthSource === 'stadia' ? fixed(r.length, 1) : r.length} ${u}${r.lengthSource === 'stadia' ? ', from stadia' : ''}` : 'Not given'],
     ['Misclosure', Number.isFinite(r.misclosure) ? `${signed(r.misclosure, d)} ${u}` : 'No closing elevation'],
     ['Allowable', Number.isFinite(r.allowable) ? `±${fixed(r.allowable, d)} ${u}` : '—'],
     ['Result', r.pass == null ? '—' : r.pass ? 'Within allowable' : 'OVER ALLOWABLE'],
@@ -164,7 +164,29 @@ export function levelReport(j, l, r, { narrow = false, date = new Date() } = {})
   } else {
     blocks.push({ type: 'book', cols, rows, split: 8 });
   }
+  if (r.stadia) blocks.push(...levelStadiaBlocks(l, r, u));
   return { title: `Level run: ${l.name}`, sub: sub(j, `Units ${u}`), footer: `Level run ${l.name}`, blocks };
+}
+
+// The stadia hairs as read, the sight length for each, and the balance per setup
+function levelStadiaBlocks(l, r, u) {
+  const s = r.stadia, h = (v) => (v != null && String(v).trim() !== '' ? String(v).trim() : '');
+  const dist = (p) => (p && !p.error ? fixed(p.dist, 1) + (p.midOk === false ? ' *' : '') : '');
+  const hairRows = r.rows.filter((x) => x.bsStadia || x.fsStadia).map((x) => ({ cells: [
+    x.sta, h(x.src?.bT), h(x.src?.bB), dist(x.bsStadia), h(x.src?.fT), h(x.src?.fB), dist(x.fsStadia) + (x.is != null && x.fsStadia ? ' IS' : '')] }));
+  const K = h(l.stadiaK) || 100, C = h(l.stadiaC) || 0;
+  const out = [{ type: 'table', title: `Stadia hairs (K ${K}, C ${C})`, cols: [{ h: 'Sta.' }, { h: 'BS top', align: 'r' }, { h: 'BS bot.', align: 'r' }, { h: 'BS dist', align: 'r' },
+    { h: 'FS top', align: 'r' }, { h: 'FS bot.', align: 'r' }, { h: 'FS dist', align: 'r' }],
+  rows: [...hairRows, ...(s.midFails ? [{ note: `* Middle hair more than ${fixed(s.tolerance, 3)} ${u} from (top + bottom) / 2` }] : [])] }];
+  if (s.setups.length) {
+    const lim = s.limits;
+    out.push({ type: 'table', title: 'Sight balance', cols: [{ h: 'Setup' }, { h: 'BS length', align: 'r' }, { h: 'FS length', align: 'r' }, { h: 'Diff', align: 'r' }, { h: 'Running', align: 'r' }],
+      rows: [...s.setups.map((x) => ({ cells: [`${x.n}. ${x.from} - ${x.to}`, Number.isFinite(x.bs) ? fixed(x.bs, 1) : '', Number.isFinite(x.fs) ? fixed(x.fs, 1) : '',
+        Number.isFinite(x.diff) ? signed(x.diff, 1) + (x.setupOk === false ? ' OVER' : '') : '', Number.isFinite(x.cum) ? signed(x.cum, 1) + (x.cumOk === false ? ' OVER' : '') : ''] })),
+      { cells: ['Sum', fixed(s.sumBS, 1), fixed(s.sumFS, 1), Number.isFinite(s.imbalance) ? signed(s.imbalance, 1) : '', ''], bold: true },
+      { note: `Limits (FGCS 1984, ${(ORDERS[lim.order] || ORDERS.third).label.toLowerCase()}): ${fixed(lim.setup, 1)} ${u} per setup, ${fixed(lim.section, 1)} ${u} running, sights to ${fixed(lim.sight, 0)} ${u}` }] });
+  }
+  return out;
 }
 
 const STYPE = { MH: 'Manhole', CB: 'Catch basin', IN: 'Inlet', BH: 'Beehive', EW: 'Outfall / end section', OT: 'Other' };
