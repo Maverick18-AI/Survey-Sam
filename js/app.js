@@ -190,12 +190,13 @@ function viewJob() {
     }),
     ...j.sewers.map((x) => ({ act: 'open-sew', id: x.id, title: x.name, kind: 'Sewer', sub: `${x.structures.length} structure${x.structures.length === 1 ? '' : 's'}` })),
   ].reverse();
-  const tool = (act, view, icon, title, sub) => `<button class="card tool" data-act="${act}" ${view ? `data-view="${view}"` : ''}>${icon}<span><span class="title">${title}</span><br><span class="small muted">${sub}</span></span></button>`;
+  const tool = (act, view, icon, title, sub) => `<button class="card tool" data-act="${act}" ${view ? `data-view="${view}"` : ''}><span class="ico">${icon}</span><span><span class="title">${title}</span><br><span class="small muted">${sub}</span></span></button>`;
   $main.innerHTML = `
   <div class="stack">
-    <div class="row between">
-      <h1>Tools</h1>
-      <span class="small muted">${j.quick ? 'No job selected' : `Job: <b>${esc(j.name)}</b>`} · <a href="#jobs">${j.quick ? 'Use a job' : 'Change'}</a></span>
+    <div class="home-band">
+      <div><h1>Tools</h1>
+        <p class="sub">${j.quick ? 'No job selected' : `Job: <b>${esc(j.name)}</b>`} · <a href="#jobs">${j.quick ? 'Use a job' : 'Change'}</a></p></div>
+      <div class="readout" aria-label="Working settings"><span>${j.units === 'm' ? 'Meters' : 'Feet'}</span><span>${j.dirMode === 'azimuth' ? 'Azimuths' : 'Bearings'}</span></div>
     </div>
     <div class="tools">
       ${tool('new-trav', '', icons.trav, 'Traverse', 'Closure, precision, compass rule, coordinates and area')}
