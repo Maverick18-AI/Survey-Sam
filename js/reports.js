@@ -1,0 +1,232 @@
+// Printable reports: each tool's results described as blocks for sheet.js.
+// Pure functions with no page code, so they can be tested in Node.
+//
+// `narrow` is true for field book pages (4⅞ in wide). Wide tables are split
+// into two narrower ones there instead of shrinking the type.
+import { formatDMS, formatDirection, formatSeconds } from './angles.js';
+import { ORDERS } from './level.js';
+import { feetInches } from './sewer.js';
+import { tieGeometry, parseTieDirection } from './notes.js';
+import { fixed, signed } from './num.js';
+
+const has = (v) => v != null && String(v).trim() !== '';
+const unit = (j) => (j.units === 'm' ? 'm' : 'ft');
+const dirLabel = (j) => (j.dirMode === 'azimuth' ? 'Azimuth' : 'Bearing');
+const fx = (v, d = 3) => (Number.isFinite(v) ? fixed(v, d) : null);
+const fxs = (v, d = 3) => (Number.isFinite(v) ? signed(v, d) : null);
+const jobLine = (j) => (j.quick ? '' : `${j.name}${j.client ? ` (${j.client})` : ''}`);
+const sub = (j, ...more) => [jobLine(j), ...more].filter(Boolean).join(' · ');
+const today = (date) => date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+
+/** Write-in lines at the top of a field sheet. */
+const crewFields = (date) => ({ type: 'fields', items: [['Date', today(date)], ['Crew', ''], ['Weather', ''], ['Instrument', '']] });
+
+const precisionText = (p) => (Number.isFinite(p) ? `1:${Math.round(p).toLocaleString('en-US')}` : 'Perfect closure');
+function areaText(j, a) {
+  if (!Number.isFinite(a)) return '—';
+  if (j.units === 'm') return `${fixed(a, 1)} m² · ${fixed(a / 10000, 4)} ha`;
+  return `${fixed(a, 0)} sq ft · ${fixed(a / 43560, 4)} ac`;
+}
+const methodName = (m) => ({ interior: 'Interior angles', anglesRight: 'Angles right', directions: 'Bearings / azimuths' }[m] || m);
+
+/** Traverse: summary, sketch, courses, and adjusted coordinates. */
+export function traverseReport(j, t, r, { narrow = false, date = new Date() } = {}) {
+  const cd = j.coordDecimals ?? 3, u = unit(j), dl = dirLabel(j);
+  const dir = (az) => formatDirection(az, j.dirMode, j.secDecimals);
+  const ang = r.angular;
+  const blocks = [crewFields(date)];
+  blocks.push({ type: 'kv', items: [
+    ['Type', `${r.kind === 'loop' ? 'Closed loop' : 'Connecting'}, ${methodName(t.method)}`],
+    ['Adjustment', r.adjusted ? 'Compass rule' : 'None'],
+    ['Precision', precisionText(r.precision)],
+    ['Angular misclosure', ang ? `${formatSeconds(ang.misclosure)} (${ang.count} angles)` : 'No check'],
+    ['Linear misclosure', `${fixed(r.linear, cd)} ${u}`],
+    ['Error N / E', `${signed(r.errN, cd)} / ${signed(r.errE, cd)}`],
+    ['Total length', `${fixed(r.perimeter, cd)} ${u}`],
+    [r.area != null ? 'Area' : 'Error direction', r.area != null ? areaText(j, r.area) : Number.isFinite(r.errorDir) ? dir(r.errorDir) : '—'],
+  ] });
+  for (const w of r.warnings || []) blocks.push({ type: 'text', text: `Warning: ${w}`, bold: true });
+  if (ang && ang.measuredSum != null) blocks.push({ type: 'text', text: `Angle sum ${formatDMS(ang.measuredSum, 1)}, should be ${ang.expectedSum}°00'00" for ${ang.count} sides.`, gray: 0.35 });
+  const pts = r.points.map((p) => ({ x: p.e, y: p.n, label: p.name }));
+  const poly = r.points.map((p) => [p.e, p.n]);
+  if (r.kind === 'loop' && poly.length) poly.push(poly[0]);
+  blocks.push({ type: 'plot', poly, pts, caption: 'Adjusted traverse, not to a set scale', height: narrow ? 170 : 230 });
+
+  const angCol = r.method !== 'directions';
+  const sumRow = (cells) => ({ cells, bold: true });
+  if (!narrow) {
+    blocks.push({ type: 'table', title: 'Courses', cols: [
+      { h: 'From' }, { h: 'To' }, ...(angCol ? [{ h: 'Bal. angle' }] : []), { h: dl }, { h: 'Distance', align: 'r' },
+      { h: 'Latitude', align: 'r' }, { h: 'Departure', align: 'r' }, { h: 'Corr. lat', align: 'r' }, { h: 'Corr. dep', align: 'r' },
+      { h: `Adj. ${dl.toLowerCase()}` }, { h: 'Adj. dist', align: 'r' }],
+    rows: [...r.courses.map((c) => ({ cells: [c.from, c.to, ...(angCol ? [formatDMS(c.angle, j.secDecimals)] : []), dir(c.az), fx(c.dist, cd),
+      fx(c.lat, cd), fx(c.dep, cd), fxs(c.corrLat, cd), fxs(c.corrDep, cd), dir(c.adjAz), fx(c.adjDist, cd)] })),
+    sumRow(['Sum', '', ...(angCol ? [''] : []), '', fx(r.perimeter, cd), fx(r.sumLat, cd), fx(r.sumDep, cd), fxs(-r.errN, cd), fxs(-r.errE, cd), '', ''])] });
+  } else {
+    const course = (c) => `${c.from}-${c.to}`;
+    blocks.push({ type: 'table', title: 'Courses', cols: [{ h: 'Course' }, ...(angCol ? [{ h: 'Bal. angle' }] : []), { h: dl }, { h: 'Distance', align: 'r' }],
+      rows: [...r.courses.map((c) => ({ cells: [course(c), ...(angCol ? [formatDMS(c.angle, j.secDecimals)] : []), dir(c.az), fx(c.dist, cd)] })),
+        sumRow(['Sum', ...(angCol ? [''] : []), '', fx(r.perimeter, cd)])] });
+    blocks.push({ type: 'table', title: 'Latitudes and departures', cols: [{ h: 'Course' }, { h: 'Lat', align: 'r' }, { h: 'Dep', align: 'r' }, { h: 'Corr lat', align: 'r' }, { h: 'Corr dep', align: 'r' }],
+      rows: [...r.courses.map((c) => ({ cells: [course(c), fx(c.lat, cd), fx(c.dep, cd), fxs(c.corrLat, cd), fxs(c.corrDep, cd)] })),
+        sumRow(['Sum', fx(r.sumLat, cd), fx(r.sumDep, cd), fxs(-r.errN, cd), fxs(-r.errE, cd)])] });
+    blocks.push({ type: 'table', title: 'Adjusted courses', cols: [{ h: 'Course' }, { h: `Adj. ${dl.toLowerCase()}` }, { h: 'Adj. dist', align: 'r' }],
+      rows: r.courses.map((c) => ({ cells: [course(c), dir(c.adjAz), fx(c.adjDist, cd)] })) });
+  }
+  blocks.push({ type: 'table', title: 'Adjusted coordinates', cols: [{ h: 'Point' }, { h: 'Northing', align: 'r' }, { h: 'Easting', align: 'r' }, { h: 'Description', wrap: true }],
+    rows: r.points.map((p) => ({ cells: [p.name, fx(p.n, cd), fx(p.e, cd), ''] })) });
+  blocks.push({ type: 'notes', min: 4, fill: true });
+  return { title: `Traverse: ${t.name}`, sub: sub(j, `Units ${u}`), footer: `Traverse ${t.name}`, blocks };
+}
+
+/** Level run: checks, the level book with HI reduction, and adjusted elevations. */
+export function levelReport(j, l, r, { narrow = false, date = new Date() } = {}) {
+  const u = unit(j), d = 3;
+  const order = (ORDERS[l.order] || ORDERS.third).label;
+  const blocks = [crewFields(date)];
+  blocks.push({ type: 'kv', items: [
+    ['Run', `${l.kind === 'loop' ? 'Closed loop' : 'BM to BM'}, ${r.setups} setups`],
+    ['Length', Number.isFinite(r.length) ? `${r.length} ${u}` : 'Not given'],
+    ['Misclosure', Number.isFinite(r.misclosure) ? `${signed(r.misclosure, d)} ${u}` : 'No closing elevation'],
+    ['Allowable', Number.isFinite(r.allowable) ? `±${fixed(r.allowable, d)} ${u}` : '—'],
+    ['Result', r.pass == null ? '—' : r.pass ? 'Within allowable' : 'OVER ALLOWABLE'],
+    ['Standard', order],
+    ['Sum BS / Sum FS', `${fixed(r.arithmetic.sumBS, d)} / ${fixed(r.arithmetic.sumFS, d)}`],
+    ['Sum BS - Sum FS', signed(r.arithmetic.diff, d)],
+    ['Arithmetic check', r.arithmetic.ok ? 'Checks' : 'DOES NOT CHECK'],
+  ] });
+  // The level book, laid out the way it is kept by hand: one line per rod reading,
+  // a turning point's FS and BS on the same line, ruled lines left for more.
+  const v = (x) => (x != null ? fixed(x, d) : '');
+  const rows = r.rows.map((x) => ({ cells: [x.sta, v(x.bs), v(x.hi), v(x.fs), v(x.is), fixed(x.elev, d), signed(x.corr, d), fixed(x.adjElev, d), x.desc || ''] }));
+  const check = `BS - FS = ${signed(r.arithmetic.diff, d)} ${r.arithmetic.ok ? 'checks' : 'NO CHECK'}`;
+  rows.push({ bold: true, cells: ['Sum', fixed(r.arithmetic.sumBS, d), '', fixed(r.arithmetic.sumFS, d), '', '', '', '', check] });
+  if (Number.isFinite(r.misclosure)) {
+    rows.push({ cells: ['', '', '', '', '', '', '', '', `Misclosure ${signed(r.misclosure, d)}${Number.isFinite(r.allowable) ? ` (±${fixed(r.allowable, d)})` : ''}${r.pass == null ? '' : r.pass ? ' OK' : ' OVER'}`] });
+  }
+  const cols = [{ h: 'Sta.', w: 1.35 }, { h: 'BS (+)', w: 1, align: 'r' }, { h: 'H.I.', w: 1.15, align: 'r' }, { h: 'FS (-)', w: 1, align: 'r' }, { h: 'I.S.', w: 0.95, align: 'r' },
+    { h: 'Elev.', w: 1.15, align: 'r' }, { h: 'Corr.', w: 0.85, align: 'r' }, { h: 'Adj. elev.', w: 1.15, align: 'r' }, { h: 'Description', w: narrow ? 2.9 : 3.2 }];
+  if (narrow) {
+    // Page 1 is the summary. Then each spread: readings on the left page, the
+    // adjustment and descriptions on the facing right page, line for line.
+    blocks.push({ type: 'notes', min: 3, fill: true });
+    blocks.push({ type: 'book', cols, rows, split: 6, spread: true });
+  } else {
+    blocks.push({ type: 'book', cols, rows, split: 8 });
+  }
+  return { title: `Level run: ${l.name}`, sub: sub(j, `Units ${u}`), footer: `Level run ${l.name}`, blocks };
+}
+
+const STYPE = { MH: 'Manhole', CB: 'Catch basin', IN: 'Inlet', BH: 'Beehive', EW: 'Outfall / end section', OT: 'Other' };
+
+/**
+ * Sewer measure down sheet: one block per structure, then the pipe runs.
+ * Anything not known yet (no rim elevation, say) prints as a blank to fill in.
+ */
+export function sewerReport(j, x, { reduced, runs }, { narrow = false, date = new Date() } = {}) {
+  const u = unit(j), d = j.units === 'm' ? 3 : 2;
+  const md = (v) => (Number.isFinite(v) ? (j.units === 'ft' ? `${fixed(v, 2)} (${feetInches(v)})` : fixed(v, 3)) : null);
+  const el = (v) => (Number.isFinite(v) ? fixed(v, d) : null);
+  const sys = { sanitary: 'Sanitary', storm: 'Storm', combined: 'Combined' }[x.system] || x.system || '';
+  const blocks = [crewFields(date)];
+  blocks.push({ type: 'text', text: `Measure downs are from rim to invert in ${u}. Blank lines are left to fill in.`, gray: 0.35 });
+  reduced.forEach((r, si) => {
+    const st = x.structures[si] || {};
+    const pipes = r.pipes.filter((p) => has(p.md) || has(p.size) || has(p.material) || has(p.to) || has(p.dir));
+    const g = [
+      { type: 'heading', text: `${r.name || 'Structure'}  ${STYPE[st.type] || st.type || ''}`.trim() },
+      { type: 'fields', items: [
+        ['Rim elev.', Number.isFinite(r.rim) ? `${fixed(r.rim, d)}${r.rimSource === 'point' ? ' (from point)' : ''}` : ''],
+        ['MD to invert', md(r.sumpMd) ?? ''],
+        ['Invert elev.', el(r.sumpElev) ?? ''],
+        ['Depth', md(r.depth) ?? ''],
+      ] },
+    ];
+    // Always leave a couple of empty pipe rows to write in
+    const rows = pipes.map((p) => ({ cells: [p.dir || '', [p.size ? `${p.size}"` : '', p.material].filter(Boolean).join(' '), md(p.mdValue), el(p.invert), p.to || ''] }));
+    const extra = Math.max(1, 3 - rows.length);
+    for (let k = 0; k < extra; k++) rows.push({ cells: [null, null, null, null, null] });
+    g.push({ type: 'table', cols: [{ h: 'Dir.' }, { h: 'Pipe' }, { h: 'Measure down', align: 'r' }, { h: 'Invert elev.', align: 'r' }, { h: 'To' }], rows });
+    g.push({ type: 'fields', cols: 1, items: [['Notes', st.notes || '']] });
+    blocks.push({ type: 'group', blocks: g });
+  });
+  if (runs.length) {
+    const cols = [{ h: 'Flow' }, { h: 'Pipe' }, { h: 'Up inv.', align: 'r' }, { h: 'Down inv.', align: 'r' }, { h: 'Length', align: 'r' }, { h: 'Slope', align: 'r' }];
+    const rows = [];
+    for (const rn of runs) {
+      const flows = Number.isFinite(rn.fall) && !rn.flat;
+      rows.push({ cells: [`${rn.from} ${flows ? '→' : '–'} ${rn.to}`, [rn.size ? `${rn.size}"` : '', rn.material].filter(Boolean).join(' '),
+        el(rn.upInv), el(rn.downInv), Number.isFinite(rn.length) ? fixed(rn.length, 1) : null, Number.isFinite(rn.slope) ? `${fixed(rn.slope * 100, 2)}%` : null] });
+      if (rn.missing) rows.push({ note: rn.missing });
+      else if (rn.flat) rows.push({ note: 'Flat: both inverts are the same.' });
+    }
+    blocks.push({ type: 'table', title: 'Pipe runs', cols, rows });
+  }
+  blocks.push({ type: 'notes', min: 3, fill: true });
+  return { title: `Measure downs: ${x.name}`, sub: sub(j, sys, `Units ${u}`), footer: `Sewer ${x.name}`, blocks };
+}
+
+/** Control point tie sheet with a sketch of the ties. */
+export function tieReport(j, cp, { narrow = false, date = new Date() } = {}) {
+  const u = unit(j);
+  const g = tieGeometry(cp.ties || []);
+  const blocks = [{ type: 'fields', items: [['Date', today(date)], ['Crew', '']] }];
+  blocks.push({ type: 'kv', items: [
+    ['Point', cp.name || '—'], ['Mark', cp.mark || '—'],
+    ['Northing', has(cp.n) ? String(cp.n) : '—'], ['Easting', has(cp.e) ? String(cp.e) : '—'],
+    ['Elevation', has(cp.z) ? String(cp.z) : '—'],
+  ] });
+  if (cp.location) blocks.push({ type: 'text', text: `Location: ${cp.location}` });
+  blocks.push({ type: 'plot', height: narrow ? 190 : 240, caption: 'Ties drawn to scale from the point; dashed = approximate direction',
+    pts: [{ x: 0, y: 0, label: cp.name, mark: 'big' }, ...g.map((t) => ({ x: t.e, y: t.n, label: String(t.object || 'Object').slice(0, 24), mark: 'square' }))],
+    segs: g.map((t) => ({ a: [0, 0], b: [t.e, t.n], dash: t.guessed || t.approx, label: fixed(t.distValue, 2) })) });
+  const rows = (cp.ties || []).filter((t) => has(t.object) || has(t.dist)).map((t, i) => {
+    const { az, approx } = parseTieDirection(t.dir);
+    const dirText = Number.isFinite(az) ? (approx ? String(t.dir).toUpperCase() : formatDirection(az, j.dirMode)) : '';
+    return { cells: [String(i + 1), t.object || '', has(t.dist) ? fixed(Number(t.dist), 2) : null, dirText] };
+  });
+  rows.push({ cells: [String(rows.length + 1), null, null, null] });
+  blocks.push({ type: 'table', title: 'Ties', cols: [{ h: '#' }, { h: 'Object', wrap: true }, { h: `Distance (${u})`, align: 'r' }, { h: 'Direction' }], rows });
+  if (cp.notes) blocks.push({ type: 'text', text: `Notes: ${cp.notes}` });
+  blocks.push({ type: 'notes', min: 3, fill: true });
+  return { title: `Control point ${cp.name || ''}`.trim(), sub: sub(j), footer: `Control ties ${cp.name || ''}`.trim(), blocks };
+}
+
+/** Field notes, oldest first, a heading per day. */
+export function notesReport(j, entries, { date = new Date() } = {}) {
+  const sorted = [...entries].sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  const blocks = [];
+  let day = '', rows = null;
+  for (const e of sorted) {
+    const t = new Date(e.time);
+    if (t.toDateString() !== day) {
+      day = t.toDateString();
+      rows = [];
+      blocks.push({ type: 'table', title: t.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }), cols: [{ h: 'Time' }, { h: 'Note', wrap: true }], rows });
+    }
+    rows.push({ cells: [t.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }), `${e.tag ? `[${e.tag}] ` : ''}${String(e.text || '').trim()}`] });
+  }
+  if (!sorted.length) blocks.push({ type: 'text', text: 'No notes yet.', gray: 0.4 });
+  blocks.push({ type: 'notes', min: 4, fill: true });
+  return { title: 'Field notes', sub: sub(j, today(date)), footer: 'Field notes', blocks };
+}
+
+/** The job's points (PNEZD). */
+export function pointsReport(j, { date = new Date() } = {}) {
+  const cd = j.coordDecimals ?? 3;
+  const z = (p) => (p.z === '' || p.z == null ? '' : fixed(Number(p.z), cd));
+  return {
+    title: 'Points', sub: sub(j, `${j.points.length} points`, `Units ${unit(j)}`, today(date)), footer: 'Points',
+    blocks: [
+      { type: 'table', cols: [{ h: 'Point' }, { h: 'Northing', align: 'r' }, { h: 'Easting', align: 'r' }, { h: 'Elev', align: 'r' }, { h: 'Description', wrap: true }],
+        rows: j.points.map((p) => ({ cells: [String(p.name), fixed(Number(p.n), cd), fixed(Number(p.e), cd), z(p), p.desc || ''] })) },
+      { type: 'notes', min: 3, fill: true },
+    ],
+  };
+}
+
+/** A file name for the PDF, such as traverse_Boundary_loop.pdf */
+export function pdfName(kind, name) {
+  const base = `${kind}_${name || ''}`.replace(/[^\w-]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+  return `${base}.pdf`;
+}

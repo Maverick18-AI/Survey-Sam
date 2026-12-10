@@ -8,6 +8,13 @@ A web app for survey field work that runs on a phone or PC. There's no build ste
 - **COGO.** Inverse, a point from a direction and distance, three kinds of intersection (direction and direction, distance and distance, direction and distance), and an angle converter.
 - **Points.** A list of points per job, with PNEZD CSV import and export.
 
+- **Save PDF.** Traverses, level runs, sewer measure downs, control ties, field notes and the points list each have a Save PDF button. Pick the paper:
+  - Letter (8½ × 11 in).
+  - Field book page (4⅞ × 7¼ in), sized to fit inside an engineer's field book.
+  - Field book page centered on Letter with cut marks, for printers that can't feed small paper.
+
+  Every page has an empty box in the outer top corner for a handwritten page number. Pages are laid out for two-sided printing: the wider margin and the box swap sides on the back of each sheet, and a lined notes page can be added so the last sheet has a back. Print at actual size (100%), flip on the long edge. The PDF is made in the browser (`js/pdf.js`, `js/sheet.js`, `js/reports.js`), with no library and no network.
+
 Angles can be typed as `45.3015` (DDD.MMSS), `45 30 15` or `45°30'15"`, and bearings as `N45.3015E`.
 
 ## Tests
