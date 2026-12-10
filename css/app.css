@@ -229,3 +229,9 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
 .phone-only { display: none; }
 @media (max-width: 979px) { .phone-only { display: inline-flex; } }
 .paper-pipes .blank { min-width: 6ch; }
+
+/* Save as PDF dialog */
+.modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; }
+label.radio { flex-direction: row; align-items: center; gap: 10px; font-size: .95rem; font-weight: 500; color: var(--ink); min-height: 40px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+label.radio input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; accent-color: var(--accent); }
+label.radio:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
