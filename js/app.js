@@ -10,6 +10,7 @@ import * as photos from './photos.js';
 import { fixed, signed } from './num.js';
 import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist } from './cogo.js';
 import { PAPERS, reportPDF } from './sheet.js';
+import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
 
 // ---------- state ----------
@@ -127,7 +128,7 @@ document.getElementById('logo').innerHTML = icons.logo;
 function pdfReport(kind, narrow) {
   const j = job(), date = new Date(), o = { narrow, date };
   switch (kind) {
-    case 'trav': return lastResult && trav() ? [traverseReport(j, trav(), lastResult, o), pdfName('traverse', trav().name)] : null;
+    case 'trav': return lastResult && trav() ? [traverseReport(j, trav(), { r: lastResult, raw: lastRaw, ls: lastLs }, o), pdfName('traverse', trav().name)] : null;
     case 'lev': return lastLevel && lev() ? [levelReport(j, lev(), lastLevel, o), pdfName('level', lev().name)] : null;
     case 'sew': return sew() ? [sewerReport(j, sew(), reduceSewer(), o), pdfName('measure_down', sew().name)] : null;
     case 'tie': return cpt2() ? [tieReport(j, cpt2(), o), pdfName('control', cpt2().name)] : null;
@@ -401,8 +402,14 @@ function viewTraverse() {
         <div class="row">
           <button data-act="add-row">+ Add course</button>
           <span class="spacer"></span>
-          <span class="small muted">Adjustment</span>${seg('adjust', t.adjust, [['compass', 'Compass rule'], ['none', 'None']])}
+          <span class="small muted">Adjustment</span>${seg('adjust', t.adjust, [['lsq', 'Least squares'], ['compass', 'Compass rule'], ['none', 'None']])}
         </div>
+        ${t.adjust === 'lsq' ? `<div class="grid3">
+          <label>Angle std. error (″)<input id="t-sa" class="num" inputmode="decimal" data-t="sigmaAngle" value="${esc(t.sigmaAngle)}" placeholder="${LSQ_DEFAULTS.sigmaAngle}"></label>
+          <label>Distance std. error (${unit(j)})<input id="t-sd" class="num" inputmode="decimal" data-t="sigmaDist" value="${esc(t.sigmaDist)}" placeholder="${LSQ_DEFAULTS.sigmaDist[unit(j)]}"></label>
+          <label>Plus ppm<input id="t-ppm" class="num" inputmode="decimal" data-t="ppm" value="${esc(t.ppm)}" placeholder="${LSQ_DEFAULTS.ppm}"></label>
+        </div>
+        <p class="hint" style="margin:0">Least squares weights each measurement by these standard errors, from your instrument's specs. Every angle and distance shares the misclosure by how good it is.</p>` : ''}
         ${t.method === 'interior' ? `<p class="hint" style="margin:0">Course 1's angle is the interior angle at ${esc(names[0])}. It is only used to check the angle sum.</p>` : ''}
       </div>
       <div class="row no-print">
@@ -414,27 +421,44 @@ function viewTraverse() {
   renderResults();
 }
 
-let lastResult = null;
+let lastResult = null, lastRaw = null, lastLs = null;
+const lsqOpts = (j, t) => ({ sigmaAngle: t.sigmaAngle, sigmaDist: t.sigmaDist, ppm: t.ppm, units: unit(j) });
+/** Coordinates from the adjustment the traverse is set to. */
+function adjustedPoints() {
+  const t = trav();
+  if (t?.adjust === 'lsq' && lastLs) return lastLs.points;
+  return lastResult ? lastResult.points : [];
+}
+
 function renderResults() {
   const j = job(), t = trav();
   const el = document.getElementById('results');
   if (!el) return;
-  let r;
-  try { r = computeTraverse(t); }
-  catch (e) {
-    lastResult = null;
+  const mode = t.adjust === 'lsq' ? 'lsq' : t.adjust === 'none' ? 'none' : 'compass';
+  let r, raw, ls = null, lsErr = '';
+  try {
+    r = computeTraverse(t);
+    raw = computeTraverse({ ...t, adjust: 'none', balanceAngles: false });
+    if (mode === 'lsq') {
+      try { ls = leastSquaresTraverse(t, lsqOpts(j, t)); } catch (e) { lsErr = e instanceof TraverseError ? e.message : 'The least squares adjustment could not be solved.'; }
+    }
+  } catch (e) {
+    lastResult = lastRaw = lastLs = null;
     el.innerHTML = `<div class="panel stack"><h3>Results</h3><div class="notice">${esc(e instanceof TraverseError ? e.message : 'Something in the input could not be read. Check the highlighted fields.')}</div></div>`;
     flagInvalid();
     return;
   }
-  lastResult = r;
+  lastResult = r; lastRaw = raw; lastLs = ls;
   flagInvalid();
   const cd = j.coordDecimals ?? 3;
   const [pc, pl] = precisionClass(r.precision);
   const ang = r.angular;
+  const area = mode === 'lsq' && ls ? ls.area : r.area;
+  const angleCol = r.method !== 'directions';
+  const sd = (v) => (v ? fx(v, cd) : 'held');
   el.innerHTML = `
   <div class="panel stack" id="report">
-    <div class="row between"><h3>Results</h3><span class="small muted">${r.adjusted ? 'Compass rule adjustment' : 'Unadjusted'}</span></div>
+    <div class="row between"><h3>Results</h3><span class="small muted">${{ lsq: 'Least squares adjustment', compass: 'Compass rule adjustment', none: 'Unadjusted' }[mode]}</span></div>
     <div class="metrics">
       <div class="metric hero">
         <div><div class="k">Precision</div><div class="v">${precisionText(r.precision)}</div></div>
@@ -448,29 +472,73 @@ function renderResults() {
         <div class="s">N ${fxs(r.errN, cd)} · E ${fxs(r.errE, cd)}</div></div>
       <div class="metric"><div class="k">Total length</div><div class="v">${fx(r.perimeter, cd)} ${unit(j)}</div>
         <div class="s">${r.courses.length} courses</div></div>
-      <div class="metric"><div class="k">${r.area != null ? 'Area' : 'Error direction'}</div>
-        <div class="v" style="font-size:1rem">${r.area != null ? areaText(j, r.area) : (Number.isFinite(r.errorDir) ? fmtDir(j, r.errorDir) : '—')}</div></div>
+      <div class="metric"><div class="k">${area != null ? 'Area' : 'Error direction'}</div>
+        <div class="v" style="font-size:1rem">${area != null ? areaText(j, area) : (Number.isFinite(r.errorDir) ? fmtDir(j, r.errorDir) : '—')}</div></div>
     </div>
     ${r.warnings.map((w) => `<div class="notice">${esc(w)}</div>`).join('')}
     ${ang && ang.measuredSum != null ? `<p class="small muted" style="margin:0">Angle sum ${formatDMS(ang.measuredSum, 1)}, should be ${ang.expectedSum}°00'00" for ${ang.count} sides.</p>` : ''}
-    <p class="hint" style="margin:0">Good is 1:10,000 or better and Fair is 1:5,000 or better. Check the standard your state or client requires.</p>
-    ${sketch(r)}
-    <h3>Adjusted courses</h3>
+    <p class="hint" style="margin:0">Precision and misclosure are after the angles are balanced. Good is 1:10,000 or better and Fair is 1:5,000 or better. Check the standard your state or client requires.</p>
+    ${sketch({ kind: r.kind, points: mode === 'lsq' && ls ? ls.points : r.points })}
+
+    <h3>Unadjusted</h3>
+    <p class="hint" style="margin:0">As measured: no angle balancing and no adjustment.</p>
     <div class="scroll"><table>
-      <thead><tr><th>From</th><th>To</th>${r.method !== 'directions' ? '<th>Bal. angle</th>' : ''}<th>${dirLabel(j)}</th><th class="n">Distance</th><th class="n">Latitude</th><th class="n">Departure</th><th class="n">Corr. lat</th><th class="n">Corr. dep</th><th>Adj. ${dirLabel(j).toLowerCase()}</th><th class="n">Adj. dist</th></tr></thead>
-      <tbody>${r.courses.map((c) => `<tr>
+      <thead><tr><th>From</th><th>To</th>${angleCol ? '<th>Angle</th>' : ''}<th>${dirLabel(j)}</th><th class="n">Distance</th><th class="n">Latitude</th><th class="n">Departure</th><th class="n">Northing</th><th class="n">Easting</th></tr></thead>
+      <tbody>${raw.courses.map((c) => `<tr>
         <td class="t">${esc(c.from)}</td><td class="t">${esc(c.to)}</td>
-        ${r.method !== 'directions' ? `<td>${formatDMS(c.angle, j.secDecimals)}</td>` : ''}
+        ${angleCol ? `<td>${c.angle != null ? formatDMS(c.angle, j.secDecimals) : ''}</td>` : ''}
         <td>${fmtDir(j, c.az)}</td><td class="n">${fx(c.dist, cd)}</td>
         <td class="n">${fx(c.lat, cd)}</td><td class="n">${fx(c.dep, cd)}</td>
+        <td class="n">${fx(c.n, cd)}</td><td class="n">${fx(c.e, cd)}</td></tr>`).join('')}
+        <tr><td class="t" colspan="${angleCol ? 4 : 3}"><b>Sum</b></td><td class="n">${fx(raw.perimeter, cd)}</td><td class="n">${fx(raw.sumLat, cd)}</td><td class="n">${fx(raw.sumDep, cd)}</td><td class="n" colspan="2">Misses by N ${fxs(raw.errN, cd)}, E ${fxs(raw.errE, cd)}</td></tr>
+      </tbody></table></div>
+
+    ${mode === 'compass' ? `
+    <h3>Compass rule adjustment</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>From</th><th>To</th>${angleCol ? '<th>Bal. angle</th>' : ''}<th>${dirLabel(j)}</th><th class="n">Corr. lat</th><th class="n">Corr. dep</th><th>Adj. ${dirLabel(j).toLowerCase()}</th><th class="n">Adj. dist</th></tr></thead>
+      <tbody>${r.courses.map((c) => `<tr>
+        <td class="t">${esc(c.from)}</td><td class="t">${esc(c.to)}</td>
+        ${angleCol ? `<td>${formatDMS(c.angle, j.secDecimals)}</td>` : ''}
+        <td>${fmtDir(j, c.az)}</td>
         <td class="n">${fxs(c.corrLat, cd)}</td><td class="n">${fxs(c.corrDep, cd)}</td>
         <td>${fmtDir(j, c.adjAz)}</td><td class="n">${fx(c.adjDist, cd)}</td></tr>`).join('')}
-        <tr><td class="t" colspan="${r.method !== 'directions' ? 4 : 3}"><b>Sum</b></td><td class="n">${fx(r.perimeter, cd)}</td><td class="n">${fx(r.sumLat, cd)}</td><td class="n">${fx(r.sumDep, cd)}</td><td class="n">${fxs(-r.errN, cd)}</td><td class="n">${fxs(-r.errE, cd)}</td><td></td><td></td></tr>
-      </tbody></table></div>
-    <h3>Adjusted coordinates</h3>
+      </tbody></table></div>` : ''}
+
+    ${mode === 'lsq' && lsErr ? `<div class="notice">${esc(lsErr)}</div>` : ''}
+    ${mode === 'lsq' && ls ? `
+    <h3>Least squares adjustment</h3>
+    <div class="metrics">
+      <div class="metric"><div class="k">Std. error of unit weight</div><div class="v">${fixed(ls.sigma0, 2)}</div>
+        <div class="s">${ls.dof} degrees of freedom</div></div>
+      <div class="metric"><div class="k">Chi-square test (95%)</div><div class="v">${ls.pass ? 'Passes' : 'Fails'}</div>
+        <div class="s">${fixed(ls.vtpv, 2)} should be ${fixed(ls.chiLow, 2)} to ${fixed(ls.chiHigh, 2)}</div></div>
+    </div>
+    <p class="hint" style="margin:0">${ls.pass ? 'The residuals fit the standard errors you set.' : ls.vtpv > ls.chiHigh ? 'The residuals are bigger than the standard errors allow. Look for a blunder (a large v/σ below), or loosen the standard errors.' : 'The residuals are smaller than expected, so the standard errors are set too loose.'}${ls.heldBearing ? ' The first course bearing is held, since interior angles give no orientation of their own.' : ''}</p>
     <div class="scroll"><table>
-      <thead><tr><th>Point</th><th class="n">Northing</th><th class="n">Easting</th></tr></thead>
-      <tbody>${r.points.map((p) => `<tr><td class="t">${esc(p.name)}</td><td class="n">${fx(p.n, cd)}</td><td class="n">${fx(p.e, cd)}</td></tr>`).join('')}</tbody>
+      <thead><tr><th>From</th><th>To</th><th>Adj. ${dirLabel(j).toLowerCase()}</th><th class="n">Adj. dist</th></tr></thead>
+      <tbody>${ls.courses.map((c) => `<tr><td class="t">${esc(c.from)}</td><td class="t">${esc(c.to)}</td><td>${fmtDir(j, c.az)}</td><td class="n">${fx(c.dist, cd)}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <h3>Residuals</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>Measurement</th><th class="n">Measured</th><th class="n">Adjusted</th><th class="n">Residual</th><th class="n">v/σ</th></tr></thead>
+      <tbody>${ls.observations.map((o) => {
+        const big = Math.abs(o.std) > 3;
+        const val = (x) => (o.type === 'dist' ? fx(x, cd) : o.type === 'az' ? fmtDir(j, x) : formatDMS(x, j.secDecimals));
+        return `<tr><td class="t">${{ dist: 'Distance', az: dirLabel(j), angle: 'Angle' }[o.type]} ${esc(o.label)}${o.note ? ` <span class="small muted">${esc(o.note)}</span>` : ''}</td>
+          <td class="n">${val(o.measured)}</td><td class="n">${val(o.adjusted)}</td>
+          <td class="n">${o.type === 'dist' ? fxs(o.residual, cd) : `${fxs(o.residual, 1)}″`}</td>
+          <td class="n">${big ? `<b>${fxs(o.std, 2)}</b>` : fxs(o.std, 2)}</td></tr>`;
+      }).join('')}</tbody>
+    </table></div>
+    <p class="hint" style="margin:0">Residual is adjusted minus measured. A v/σ over 3 points to a likely blunder.</p>` : ''}
+
+    <h3>${mode === 'none' ? 'Unadjusted coordinates' : 'Adjusted coordinates'}</h3>
+    <div class="scroll"><table>
+      ${mode === 'lsq' && ls ? `<thead><tr><th>Point</th><th class="n">Northing</th><th class="n">Easting</th><th class="n">σN</th><th class="n">σE</th></tr></thead>
+      <tbody>${ls.points.map((p) => `<tr><td class="t">${esc(p.name)}</td><td class="n">${fx(p.n, cd)}</td><td class="n">${fx(p.e, cd)}</td><td class="n">${sd(p.sN)}</td><td class="n">${sd(p.sE)}</td></tr>`).join('')}</tbody>`
+      : `<thead><tr><th>Point</th><th class="n">Northing</th><th class="n">Easting</th></tr></thead>
+      <tbody>${r.points.map((p) => `<tr><td class="t">${esc(p.name)}</td><td class="n">${fx(p.n, cd)}</td><td class="n">${fx(p.e, cd)}</td></tr>`).join('')}</tbody>`}
     </table></div>
     <div class="row no-print">
       <button class="primary" data-act="save-pts">Save points</button>
@@ -535,7 +603,7 @@ function reportText() {
   L.push(`TRAVERSE REPORT - ${t.name}`);
   L.push((j.quick ? 'Job: none' : `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}`));
   L.push(`Date: ${new Date().toLocaleString()}`);
-  L.push(`Type: ${t.kind === 'loop' ? 'Closed loop' : 'Connecting'}, ${methodName(t.method)}, ${r.adjusted ? 'compass rule adjustment' : 'unadjusted'}`);
+  L.push(`Type: ${t.kind === 'loop' ? 'Closed loop' : 'Connecting'}, ${methodName(t.method)}, ${{ lsq: 'least squares adjustment', none: 'unadjusted' }[t.adjust] || 'compass rule adjustment'}`);
   L.push(`Units: ${unit(j)}`);
   L.push('');
   if (r.angular) L.push(`Angular misclosure: ${formatSeconds(r.angular.misclosure)}  (${formatSeconds(r.angular.perAngle)} per angle, ${r.angular.count} angles)`);
@@ -545,13 +613,36 @@ function reportText() {
   L.push(`Precision: ${precisionText(r.precision)}`);
   if (r.area != null) L.push(`Area: ${areaText(j, r.area)}`);
   L.push('');
-  L.push('COURSES');
-  L.push(['From', 'To', dirLabel(j), 'Dist', 'Adj ' + dirLabel(j), 'Adj dist'].join('\t'));
-  r.courses.forEach((c) => L.push([c.from, c.to, fmtDir(j, c.az), fx(c.dist, cd), fmtDir(j, c.adjAz), fx(c.adjDist, cd)].join('\t')));
-  L.push('');
-  L.push('ADJUSTED COORDINATES');
-  L.push(['Point', 'Northing', 'Easting'].join('\t'));
-  r.points.forEach((p) => L.push([p.name, fx(p.n, cd), fx(p.e, cd)].join('\t')));
+  const raw = lastRaw, ls = t.adjust === 'lsq' ? lastLs : null;
+  if (raw) {
+    L.push('UNADJUSTED (as measured)');
+    L.push(['From', 'To', dirLabel(j), 'Dist', 'Lat', 'Dep', 'North', 'East'].join('\t'));
+    raw.courses.forEach((c) => L.push([c.from, c.to, fmtDir(j, c.az), fx(c.dist, cd), fx(c.lat, cd), fx(c.dep, cd), fx(c.n, cd), fx(c.e, cd)].join('\t')));
+    L.push(`Misses by N ${fxs(raw.errN, cd)}, E ${fxs(raw.errE, cd)}`);
+    L.push('');
+  }
+  if (ls) {
+    L.push('LEAST SQUARES ADJUSTMENT');
+    L.push(`Std. errors: angles ${ls.settings.sigmaAngle}", distances ${ls.settings.sigmaDist} ${unit(j)} + ${ls.settings.ppm} ppm`);
+    L.push(`Std. error of unit weight ${fixed(ls.sigma0, 2)}, ${ls.dof} degrees of freedom, chi-square ${fixed(ls.vtpv, 2)} (${fixed(ls.chiLow, 2)} to ${fixed(ls.chiHigh, 2)}): ${ls.pass ? 'passes' : 'FAILS'}`);
+    L.push(['From', 'To', 'Adj ' + dirLabel(j), 'Adj dist'].join('\t'));
+    ls.courses.forEach((c) => L.push([c.from, c.to, fmtDir(j, c.az), fx(c.dist, cd)].join('\t')));
+    L.push('');
+    L.push('RESIDUALS (adjusted minus measured)');
+    ls.observations.forEach((o) => L.push([`${{ dist: 'Distance', az: dirLabel(j), angle: 'Angle' }[o.type]} ${o.label}`, o.type === 'dist' ? fxs(o.residual, cd) : `${fxs(o.residual, 1)}"`, `v/s ${fxs(o.std, 2)}`].join('\t')));
+    L.push('');
+    L.push('ADJUSTED COORDINATES');
+    L.push(['Point', 'Northing', 'Easting', 'sN', 'sE'].join('\t'));
+    ls.points.forEach((p) => L.push([p.name, fx(p.n, cd), fx(p.e, cd), p.fixed ? 'held' : fx(p.sN, cd), p.fixed ? 'held' : fx(p.sE, cd)].join('\t')));
+  } else {
+    L.push(t.adjust === 'none' ? 'COURSES' : 'COMPASS RULE ADJUSTMENT');
+    L.push(['From', 'To', dirLabel(j), 'Dist', 'Adj ' + dirLabel(j), 'Adj dist'].join('\t'));
+    r.courses.forEach((c) => L.push([c.from, c.to, fmtDir(j, c.az), fx(c.dist, cd), fmtDir(j, c.adjAz), fx(c.adjDist, cd)].join('\t')));
+    L.push('');
+    L.push(t.adjust === 'none' ? 'COORDINATES' : 'ADJUSTED COORDINATES');
+    L.push(['Point', 'Northing', 'Easting'].join('\t'));
+    r.points.forEach((p) => L.push([p.name, fx(p.n, cd), fx(p.e, cd)].join('\t')));
+  }
   return L.join('\n');
 }
 
@@ -1335,8 +1426,8 @@ $main.addEventListener('click', async (e) => {
     case 'ask-del-trav':
       btn.outerHTML = `<span class="row"><span class="small">Delete "${esc(t.name)}"?</span><button class="primary" data-act="del-trav">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
     case 'del-trav': j.traverses = j.traverses.filter((x) => x.id !== t.id); ui.travId = null; persist(true); go('job'); break;
-    case 'save-pts': if (lastResult) { const r = upsertPoints(lastResult.points.map((p) => ({ name: p.name, n: +p.n.toFixed(6), e: +p.e.toFixed(6), z: '', desc: `TRAV ${t.name}` }))); toast(`${r.added} added, ${r.replaced} updated`); } break;
-    case 'csv': if (lastResult) offerFile(`${t.name.replace(/[^\w-]+/g, '_')}.csv`, pointsToCSV(lastResult.points, j.coordDecimals ?? 3), 'text/csv'); break;
+    case 'save-pts': if (lastResult) { const r = upsertPoints(adjustedPoints().map((p) => ({ name: p.name, n: +p.n.toFixed(6), e: +p.e.toFixed(6), z: '', desc: `TRAV ${t.name}` }))); toast(`${r.added} added, ${r.replaced} updated`); } break;
+    case 'csv': if (lastResult) offerFile(`${t.name.replace(/[^\w-]+/g, '_')}.csv`, pointsToCSV(adjustedPoints(), j.coordDecimals ?? 3), 'text/csv'); break;
     case 'copy-report': copyText(reportText(), 'Report copied'); break;
     case 'print': window.print(); break;
     case 'new-lev': {

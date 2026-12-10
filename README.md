@@ -4,7 +4,7 @@ A web app for survey field work that runs on a phone or PC. There's no build ste
 
 ## What works now
 - **Jobs.** Each job has its own settings for feet or meters, bearings or azimuths, how many decimals to show on seconds, and coordinate decimals. Jobs are saved in the browser, and you can back them up or restore them with a JSON file.
-- **Traverse calculator.** It handles a closed loop or a connecting traverse, entered as interior angles, angles right, or bearings and azimuths. It gives angular misclosure and balancing, linear misclosure, precision ratio, a compass rule (Bowditch) adjustment, adjusted coordinates, area in sq ft and acres or m² and hectares, a sketch, CSV export and a text report.
+- **Traverse calculator.** It handles a closed loop or a connecting traverse, entered as interior angles, angles right, or bearings and azimuths. It shows the unadjusted courses as measured, then angular misclosure and balancing, linear misclosure, precision ratio, and a choice of adjustment: least squares (weighted by angle and distance standard errors, with residuals, standard error of unit weight, a chi-square test and coordinate standard deviations) or compass rule (Bowditch). It also gives adjusted coordinates, area in sq ft and acres or m² and hectares, a sketch, CSV export and a text report.
 - **COGO.** Inverse, a point from a direction and distance, three kinds of intersection (direction and direction, distance and distance, direction and distance), and an angle converter.
 - **Points.** A list of points per job, with PNEZD CSV import and export.
 

@@ -5,6 +5,7 @@ import { layout, fitColumns, wrapText, reportPDF, PAPERS } from '../js/sheet.js'
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from '../js/reports.js';
 import { exampleJob } from '../js/store.js';
 import { computeTraverse } from '../js/traverse.js';
+import { leastSquaresTraverse } from '../js/lsq.js';
 import { computeLevel } from '../js/level.js';
 import { computeStructure, pipeRuns } from '../js/sewer.js';
 
@@ -72,7 +73,8 @@ function allReports(narrow) {
   const reduced = s.structures.map((st) => computeStructure(st, j.units));
   const cp = j.ties[0] || { name: 'CP-1', mark: 'Mag nail', n: '5000', e: '5000', z: '', location: 'Curb', notes: '', ties: [{ object: 'Hydrant', dist: '23.4', dir: 'NE' }] };
   return {
-    traverse: traverseReport(j, t, computeTraverse(t), { narrow, date }),
+    traverse: traverseReport(j, { ...t, adjust: 'lsq' }, { r: computeTraverse(t), raw: computeTraverse({ ...t, adjust: 'none', balanceAngles: false }), ls: leastSquaresTraverse(t) }, { narrow, date }),
+    compass: traverseReport(j, { ...t, adjust: 'compass' }, { r: computeTraverse(t), raw: computeTraverse({ ...t, adjust: 'none', balanceAngles: false }), ls: null }, { narrow, date }),
     level: levelReport(j, l, computeLevel({ ...l, units: j.units }), { narrow, date }),
     sewer: sewerReport(j, s, { reduced, runs: pipeRuns(reduced) }, { narrow, date }),
     ties: tieReport(j, cp, { narrow, date }),
@@ -130,6 +132,11 @@ test('reports print numbers with the app\'s rounding and leave blanks to fill in
   const text = (doc) => layout(doc, 'letter', { date }).flatMap((p) => p.ops.filter((o) => o.t === 'text').map((o) => o.s)).join('\n');
   const tv = text(r.traverse);
   assert.match(tv, /421\.953/);
+  assert.match(tv, /UNADJUSTED \(AS MEASURED\)/);
+  assert.match(tv, /LEAST SQUARES ADJUSTMENT/);
+  assert.match(tv, /RESIDUALS/);
+  assert.match(text(r.compass), /COMPASS RULE ADJUSTMENT/);
+  assert.doesNotMatch(tv + text(r.compass), /NaN|undefined/);
   assert.match(tv, /1:\d{1,3}(,\d{3})*/);
   const lv = text(r.level);
   assert.match(lv, /Arithmetic check|ARITHMETIC CHECK/i);
