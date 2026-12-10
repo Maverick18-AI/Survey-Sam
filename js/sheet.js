@@ -13,6 +13,10 @@
 //   { type: 'plot', height, poly, segs, pts }           a plan sketch, north up
 //   { type: 'notes', min, fill, label }                 ruled lines for handwritten notes
 //   { type: 'group', blocks }                           keep these on one page when possible
+//   { type: 'book', cols: [{ h, w, align }], rows, split, spread }
+//        a hand-kept field book grid: full-height column rules and ruled blank lines
+//        to the foot of the page. With spread, columns before `split` go on the left
+//        (back) page and the rest on the facing right (front) page, row for row.
 //   { type: 'space', h }
 import { buildPDF, textWidth } from './pdf.js';
 
@@ -177,6 +181,7 @@ export function layout(doc, paperKey = 'letter', { evenPages = false, date = new
         return headRowH(fit) + b.rows.reduce((s, r) => s + rowHeight(b, r, fit), 0) + (b.title ? lineH * 1.7 : 0);
       }
       case 'group': return b.blocks.reduce((s, c) => s + measure(c), 0);
+      case 'book': return P.row * 6;
       default: return 0;
     }
   }
@@ -242,6 +247,7 @@ export function layout(doc, paperKey = 'letter', { evenPages = false, date = new
         break;
       }
       case 'table': drawTable(b); break;
+      case 'book': drawBook(b); break;
       case 'plot': {
         const h = plotHeight(b);
         ensure(h + 6);
@@ -317,6 +323,76 @@ export function layout(doc, paperKey = 'letter', { evenPages = false, date = new
       ops.push({ t: 'line', x1: x0, y1: y, x2: x0 + contentW, y2: y, w: r.bold ? 0.8 : 0.35, gray: r.bold ? 0.2 : 0.72 });
     }
     y += lineH * 0.5;
+  }
+
+  // ---- field book grid ----
+  function drawBook(b) {
+    const rowH = P.row * 1.1, hh = P.row * 1.5;
+    const spread = b.spread && b.split > 0 && b.split < b.cols.length;
+    if (spread) {
+      // Readings go on a left-hand page, which is the back of a sheet
+      if (y > pageTop + 0.5 || (pages.length - 1) % 2 === 0) {
+        if ((pages.length - 1) % 2 === 1) { newPage(); draw({ type: 'notes', label: 'Notes', fill: true, min: 1 }); }
+        newPage();
+      }
+    } else ensure(hh + rowH * 4);
+    let i = 0;
+    do {
+      const n = Math.max(1, Math.floor((yMax - y - hh) / rowH));
+      const chunk = b.rows.slice(i, i + n);
+      const top = y;
+      if (spread) {
+        grid(b.cols.slice(0, b.split), chunk.map((r) => ({ ...r, cells: r.cells.slice(0, b.split) })), n, -1, 0);
+        newPage();
+        y = top;
+        grid(b.cols.slice(b.split), chunk.map((r) => ({ ...r, cells: r.cells.slice(b.split) })), n, -1, b.split);
+      } else grid(b.cols, chunk, n, b.split ?? -1, 0);
+      i += n;
+      if (i < b.rows.length) newPage();
+    } while (i < b.rows.length);
+
+    function grid(cols, rows, n, dbl) {
+      const tot = cols.reduce((s, c) => s + (c.w || 1), 0);
+      const widths = cols.map((c) => (contentW * (c.w || 1)) / tot);
+      const size = Math.min(P.font, P.row * 0.62);
+      const bottom = y + hh + n * rowH;
+      // Column heads
+      let cx = x0;
+      cols.forEach((c, k) => {
+        ops.push({ t: 'text', x: cx + widths[k] / 2, y: y + hh / 2 + size * 0.38, s: clip(c.h, widths[k] - 4, size, true), size, bold: true, align: 'center' });
+        cx += widths[k];
+      });
+      ops.push({ t: 'line', x1: x0, y1: y, x2: x0 + contentW, y2: y, w: 1 });
+      ops.push({ t: 'line', x1: x0, y1: y + hh - 1.5, x2: x0 + contentW, y2: y + hh - 1.5, w: 0.5 });
+      ops.push({ t: 'line', x1: x0, y1: y + hh, x2: x0 + contentW, y2: y + hh, w: 0.5 });
+      // Ruled lines, then the readings on them
+      for (let k = 1; k <= n; k++) {
+        const ly = y + hh + k * rowH;
+        ops.push({ t: 'line', x1: x0, y1: ly, x2: x0 + contentW, y2: ly, w: k === n ? 1 : 0.35, gray: k === n ? 0 : 0.6 });
+      }
+      rows.forEach((r, k) => {
+        const ry = y + hh + k * rowH;
+        if (r.bold) ops.push({ t: 'line', x1: x0, y1: ry + 1.5, x2: x0 + contentW, y2: ry + 1.5, w: 0.5 });
+        let tx = x0;
+        cols.forEach((c, ci) => {
+          const v = r.cells[ci];
+          if (v != null && v !== '') {
+            const w = widths[ci];
+            ops.push({ t: 'text', x: c.align === 'r' ? tx + w - 3 : tx + 3, y: ry + rowH - rowH * 0.28, s: clip(String(v), w - 5, size, r.bold), size, bold: r.bold, align: c.align === 'r' ? 'right' : 'left' });
+          }
+          tx += widths[ci];
+        });
+      });
+      // Full-height column rules, a double rule where the right-hand page would start
+      cx = x0;
+      for (let k = 0; k <= cols.length; k++) {
+        const heavy = k === 0 || k === cols.length;
+        ops.push({ t: 'line', x1: cx, y1: y, x2: cx, y2: bottom, w: heavy ? 1 : 0.5, gray: heavy ? 0 : 0.3 });
+        if (k === dbl) ops.push({ t: 'line', x1: cx - 2, y1: y, x2: cx - 2, y2: bottom, w: 0.5, gray: 0.3 });
+        if (k < cols.length) cx += widths[k];
+      }
+      y = bottom + lineH * 0.5;
+    }
   }
 
   page();

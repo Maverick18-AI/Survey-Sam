@@ -147,3 +147,25 @@ test('reportPDF writes a file a reader can open, and names are safe', () => {
   assert.match(s, /\/PickTrayByPDFSize true/);
   assert.equal(pdfName('traverse', 'Boundary loop #2'), 'traverse_Boundary_loop_2.pdf');
 });
+
+test('level notes print like a hand-kept level book', () => {
+  const doc = allReports(true).level;
+  const book = doc.blocks.find((b) => b.type === 'book');
+  // A turning point keeps its FS and BS on one line, as written in the field
+  const tp1 = book.rows.find((r) => r.cells[0] === 'TP1');
+  assert.equal(tp1.cells[3], '2.210');
+  assert.equal(tp1.cells[1], '3.887');
+  const pages = layout(doc, 'fieldbook', { evenPages: true, date });
+  const texts = (p) => p.ops.filter((o) => o.t === 'text').map((o) => o.s);
+  // Page 2 (a left-hand page, the back of sheet 1) has the readings; page 3 faces it with descriptions
+  assert.ok(texts(pages[1]).includes('H.I.') && texts(pages[1]).includes('108.639'));
+  assert.ok(!texts(pages[1]).includes('Description'));
+  assert.ok(texts(pages[2]).includes('Description') && texts(pages[2]).includes('Sanitary MH rim'));
+  // Same reading on the same ruled line on both pages
+  const yOf = (p, s) => p.ops.find((o) => o.t === 'text' && o.s === s).y;
+  assert.equal(yOf(pages[1], '106.689'), yOf(pages[2], '106.691'));
+  // Ruled blank lines run to the foot of the page
+  const rules = pages[1].ops.filter((o) => o.t === 'line' && o.y1 === o.y2);
+  assert.ok(rules.length > 25);
+  assert.equal(pages.length % 2, 0);
+});

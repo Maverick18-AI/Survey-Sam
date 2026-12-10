@@ -95,21 +95,25 @@ export function levelReport(j, l, r, { narrow = false, date = new Date() } = {})
     ['Sum BS - Sum FS', signed(r.arithmetic.diff, d)],
     ['Arithmetic check', r.arithmetic.ok ? 'Checks' : 'DOES NOT CHECK'],
   ] });
+  // The level book, laid out the way it is kept by hand: one line per rod reading,
+  // a turning point's FS and BS on the same line, ruled lines left for more.
   const v = (x) => (x != null ? fixed(x, d) : '');
-  const sta = (x) => `${x.sta}${x.kind === 'IS' ? ' (IS)' : ''}`;
-  const sums = { cells: ['Sum'], bold: true };
-  if (!narrow) {
-    blocks.push({ type: 'table', title: 'Level book', cols: [{ h: 'Station' }, { h: 'BS (+)', align: 'r' }, { h: 'HI', align: 'r' }, { h: 'FS (-)', align: 'r' }, { h: 'IS', align: 'r' }, { h: 'Elev', align: 'r' }, { h: 'Corr', align: 'r' }, { h: 'Adj elev', align: 'r' }, { h: 'Note', wrap: true }],
-      rows: [...r.rows.map((x) => ({ cells: [sta(x), v(x.bs), v(x.hi), v(x.fs), v(x.is), fixed(x.elev, d), signed(x.corr, d), fixed(x.adjElev, d), x.desc || ''] })),
-        { ...sums, cells: ['Sum', fixed(r.arithmetic.sumBS, d), '', fixed(r.arithmetic.sumFS, d), '', '', '', '', ''] }] });
-  } else {
-    blocks.push({ type: 'table', title: 'Level book', cols: [{ h: 'Station' }, { h: 'BS (+)', align: 'r' }, { h: 'HI', align: 'r' }, { h: 'FS (-)', align: 'r' }, { h: 'IS', align: 'r' }, { h: 'Elev', align: 'r' }],
-      rows: [...r.rows.map((x) => ({ cells: [sta(x), v(x.bs), v(x.hi), v(x.fs), v(x.is), fixed(x.elev, d)] })),
-        { ...sums, cells: ['Sum', fixed(r.arithmetic.sumBS, d), '', fixed(r.arithmetic.sumFS, d), '', ''] }] });
-    blocks.push({ type: 'table', title: 'Adjusted elevations', cols: [{ h: 'Station' }, { h: 'Corr', align: 'r' }, { h: 'Adj elev', align: 'r' }, { h: 'Note', wrap: true }],
-      rows: r.rows.map((x) => ({ cells: [sta(x), signed(x.corr, d), fixed(x.adjElev, d), x.desc || ''] })) });
+  const rows = r.rows.map((x) => ({ cells: [x.sta, v(x.bs), v(x.hi), v(x.fs), v(x.is), fixed(x.elev, d), signed(x.corr, d), fixed(x.adjElev, d), x.desc || ''] }));
+  const check = `BS - FS = ${signed(r.arithmetic.diff, d)} ${r.arithmetic.ok ? 'checks' : 'NO CHECK'}`;
+  rows.push({ bold: true, cells: ['Sum', fixed(r.arithmetic.sumBS, d), '', fixed(r.arithmetic.sumFS, d), '', '', '', '', check] });
+  if (Number.isFinite(r.misclosure)) {
+    rows.push({ cells: ['', '', '', '', '', '', '', '', `Misclosure ${signed(r.misclosure, d)}${Number.isFinite(r.allowable) ? ` (±${fixed(r.allowable, d)})` : ''}${r.pass == null ? '' : r.pass ? ' OK' : ' OVER'}`] });
   }
-  blocks.push({ type: 'notes', min: 4, fill: true });
+  const cols = [{ h: 'Sta.', w: 1.35 }, { h: 'BS (+)', w: 1, align: 'r' }, { h: 'H.I.', w: 1.15, align: 'r' }, { h: 'FS (-)', w: 1, align: 'r' }, { h: 'I.S.', w: 0.95, align: 'r' },
+    { h: 'Elev.', w: 1.15, align: 'r' }, { h: 'Corr.', w: 0.85, align: 'r' }, { h: 'Adj. elev.', w: 1.15, align: 'r' }, { h: 'Description', w: narrow ? 2.9 : 3.2 }];
+  if (narrow) {
+    // Page 1 is the summary. Then each spread: readings on the left page, the
+    // adjustment and descriptions on the facing right page, line for line.
+    blocks.push({ type: 'notes', min: 3, fill: true });
+    blocks.push({ type: 'book', cols, rows, split: 6, spread: true });
+  } else {
+    blocks.push({ type: 'book', cols, rows, split: 8 });
+  }
   return { title: `Level run: ${l.name}`, sub: sub(j, `Units ${u}`), footer: `Level run ${l.name}`, blocks };
 }
 
