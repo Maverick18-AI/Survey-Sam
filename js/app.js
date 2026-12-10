@@ -9,6 +9,7 @@ import { NOTE_CHIPS, notesToText, tieGeometry, tieSheetText, parseTieDirection }
 import * as photos from './photos.js';
 import { fixed, signed } from './num.js';
 import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist } from './cogo.js';
+import { renderPipes, pipesIcon } from './pipes-view.js';
 
 // ---------- state ----------
 const data = store.load();
@@ -121,7 +122,7 @@ const icons = {
 document.getElementById('logo').innerHTML = icons.logo;
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points'];
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -140,7 +141,7 @@ function render() {
   const crumbs = [];
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints })[v]();
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Buddy` : 'Survey Buddy';
 }
 
@@ -172,6 +173,11 @@ function viewJobs() {
       </div>
     </div>
   </div>`;
+}
+
+// ---------- pipe reference (js/pipes-view.js) ----------
+function viewPipes() {
+  renderPipes($main, { units: unit(job()), state: (ui.pipes = ui.pipes || {}), save: () => persist() });
 }
 
 // ---------- home: tools first ----------
@@ -206,6 +212,7 @@ function viewJob() {
       ${tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`)}
       ${tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`)}
       ${tool('nav', 'photos', icons.photo, 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`)}
+      ${tool('nav', 'pipes', pipesIcon, 'Pipe sizes and types', 'PVC, RCP, DIP, VCP, HDPE, CMP · shapes and locate colors')}
     </div>
 
 
