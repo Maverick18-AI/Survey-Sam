@@ -9,7 +9,8 @@ import { NOTE_CHIPS, notesToText, tieGeometry, tieSheetText, parseTieDirection }
 import * as photos from './photos.js';
 import { fixed, signed } from './num.js';
 import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist } from './cogo.js';
-import { renderPipes, pipesIcon } from './pipes-view.js';
+import { PAPERS, reportPDF } from './sheet.js';
+import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
 
 // ---------- state ----------
 const data = store.load();
@@ -121,6 +122,82 @@ const icons = {
 };
 document.getElementById('logo').innerHTML = icons.logo;
 
+// ---------- PDF export ----------
+/** Describe the current tool's results as a printable report, or null if there is nothing to print. */
+function pdfReport(kind, narrow) {
+  const j = job(), date = new Date(), o = { narrow, date };
+  switch (kind) {
+    case 'trav': return lastResult && trav() ? [traverseReport(j, trav(), lastResult, o), pdfName('traverse', trav().name)] : null;
+    case 'lev': return lastLevel && lev() ? [levelReport(j, lev(), lastLevel, o), pdfName('level', lev().name)] : null;
+    case 'sew': return sew() ? [sewerReport(j, sew(), reduceSewer(), o), pdfName('measure_down', sew().name)] : null;
+    case 'tie': return cpt2() ? [tieReport(j, cpt2(), o), pdfName('control', cpt2().name)] : null;
+    case 'notes': return [notesReport(j, j.notes, o), pdfName('field_notes', date.toISOString().slice(0, 10))];
+    case 'pts': return [pointsReport(j, o), pdfName('points', j.quick ? '' : j.name)];
+    default: return null;
+  }
+}
+
+function openPdfDialog(kind) {
+  if (!pdfReport(kind, false)) { toast('Fix the input first: there are no results to print yet'); return; }
+  const paper = PAPERS[ui.pdfPaper] ? ui.pdfPaper : 'letter';
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-back';
+  wrap.innerHTML = `<div class="panel stack" role="dialog" aria-modal="true" aria-labelledby="pdf-h" style="width:min(460px,100%)">
+    <div class="row between"><h3 id="pdf-h">Save as PDF</h3><button class="ghost icon-btn" data-x aria-label="Close">✕</button></div>
+    <fieldset class="stack" style="gap:6px;border:0;padding:0;margin:0"><legend class="small muted" style="margin-bottom:6px">Paper</legend>
+      ${Object.entries(PAPERS).map(([k, p]) => `<label class="radio"><input type="radio" name="pdf-paper" value="${k}" ${k === paper ? 'checked' : ''}><span>${esc(p.label)}</span></label>`).join('')}
+    </fieldset>
+    <label class="radio"><input type="checkbox" id="pdf-duplex" ${ui.pdfDuplex ?? true ? 'checked' : ''}><span>Two-sided: if the last sheet has no back, add a lined notes page</span></label>
+    <p class="hint" style="margin:0" id="pdf-hint"></p>
+    <div class="row"><button class="primary" data-go>Save PDF</button><button data-x>Cancel</button></div>
+  </div>`;
+  document.body.appendChild(wrap);
+  const hint = wrap.querySelector('#pdf-hint');
+  const sel = () => wrap.querySelector('input[name="pdf-paper"]:checked')?.value || 'letter';
+  const showHint = () => {
+    hint.textContent = {
+      letter: 'Every page has a blank box in the outer top corner for a page number, mirrored on the back side.',
+      fieldbook: 'Pages are exactly 4⅞ × 7¼ in. Print at actual size (100%, no fit to page), two-sided, flip on long edge. The wider margin is on the binding side.',
+      fieldbookOnLetter: 'For printers that cannot take small paper: each field book page is centered on Letter with cut marks. Print at 100%, two-sided, flip on long edge, then trim.',
+    }[sel()];
+  };
+  showHint();
+  wrap.addEventListener('change', showHint);
+  const close = () => wrap.remove();
+  wrap.addEventListener('click', (e) => {
+    if (e.target === wrap || e.target.closest('[data-x]')) { close(); return; }
+    if (!e.target.closest('[data-go]')) return;
+    const key = sel();
+    const duplex = wrap.querySelector('#pdf-duplex').checked;
+    ui.pdfPaper = key; ui.pdfDuplex = duplex; persist();
+    const made = pdfReport(kind, key !== 'letter');
+    if (!made) { close(); return; }
+    const [doc, name] = made;
+    try {
+      const bytes = reportPDF(doc, key, { evenPages: duplex });
+      offerPDF(key === 'letter' ? name : name.replace(/\.pdf$/, '_fieldbook.pdf'), bytes);
+    } catch (err) {
+      console.error(err);
+      toast('Could not make the PDF');
+    }
+    close();
+  });
+}
+
+/** Download a PDF, or open it in a new tab when downloads are blocked. */
+function offerPDF(name, bytes) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  if (inFrame) {
+    const w = window.open(url, '_blank');
+    if (!w) toast('Allow pop-ups to open the PDF');
+  } else {
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+    toast(`Saved ${name}`);
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 // ---------- routing ----------
 const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes'];
 function go(view) {
@@ -196,12 +273,13 @@ function viewJob() {
     }),
     ...j.sewers.map((x) => ({ act: 'open-sew', id: x.id, title: x.name, kind: 'Sewer', sub: `${x.structures.length} structure${x.structures.length === 1 ? '' : 's'}` })),
   ].reverse();
-  const tool = (act, view, icon, title, sub) => `<button class="card tool" data-act="${act}" ${view ? `data-view="${view}"` : ''}>${icon}<span><span class="title">${title}</span><br><span class="small muted">${sub}</span></span></button>`;
+  const tool = (act, view, icon, title, sub) => `<button class="card tool" data-act="${act}" ${view ? `data-view="${view}"` : ''}><span class="ico">${icon}</span><span><span class="title">${title}</span><br><span class="small muted">${sub}</span></span></button>`;
   $main.innerHTML = `
   <div class="stack">
-    <div class="row between">
-      <h1>Tools</h1>
-      <span class="small muted">${j.quick ? 'No job selected' : `Job: <b>${esc(j.name)}</b>`} · <a href="#jobs">${j.quick ? 'Use a job' : 'Change'}</a></span>
+    <div class="home-band">
+      <div><h1>Tools</h1>
+        <p class="sub">${j.quick ? 'No job selected' : `Job: <b>${esc(j.name)}</b>`} · <a href="#jobs">${j.quick ? 'Use a job' : 'Change'}</a></p></div>
+      <div class="readout" aria-label="Working settings"><span>${j.units === 'm' ? 'Meters' : 'Feet'}</span><span>${j.dirMode === 'azimuth' ? 'Azimuths' : 'Bearings'}</span></div>
     </div>
     <div class="tools">
       ${tool('new-trav', '', icons.trav, 'Traverse', 'Closure, precision, compass rule, coordinates and area')}
@@ -396,6 +474,7 @@ function renderResults() {
     </table></div>
     <div class="row no-print">
       <button class="primary" data-act="save-pts">Save points</button>
+      <button data-act="pdf" data-kind="trav">Save PDF</button>
       <button data-act="csv">${inFrame ? 'Get' : 'Download'} CSV</button>
     </div>
     <details class="no-print"><summary class="small"><b>Notes and report</b></summary>
@@ -574,6 +653,7 @@ function renderLevelResults() {
       </tbody></table></div>
     <div class="row no-print">
       <button class="primary" data-act="lev-pts">Update point elevations</button>
+      <button data-act="pdf" data-kind="lev">Save PDF</button>
       <button data-act="lev-csv">${inFrame ? 'Get' : 'Download'} CSV</button>
     </div>
     <details class="no-print"><summary class="small"><b>Notes and report</b></summary>
@@ -696,6 +776,7 @@ function renderSewerResults() {
         ${r.missing ? `<tr><td class="t small muted" colspan="6">${esc(r.missing)}</td></tr>` : !Number.isFinite(r.length) && Number.isFinite(r.fall) ? `<tr><td class="t small muted" colspan="6">Fall ${fx(r.fall, d)} ${u}. Enter a length, or save both structures as points, to get the slope.</td></tr>` : r.flat ? '<tr><td class="t small muted" colspan="6">Flat: both inverts are the same.</td></tr>' : ''}`).join('')}</tbody>
     </table></div>` : '<p class="muted" style="margin:0">Fill in "To structure" on a pipe to connect it to another structure. Slopes and flow direction show here.</p>'}
     <div class="row no-print">
+      <button class="primary" data-act="pdf" data-kind="sew">Save PDF</button>
       <button data-act="sew-csv">${inFrame ? 'Get' : 'Download'} CSV</button>
     </div>
     <details class="no-print"><summary class="small"><b>Notes and report</b></summary>
@@ -810,7 +891,7 @@ function viewNotes() {
     </div>
     <div class="stack" style="gap:6px">${items || '<p class="muted">No notes yet. Your first one will show here with the time.</p>'}</div>
     ${j.notes.length ? `<details class="panel no-print"><summary class="small"><b>Notes and report</b></summary>
-      <div class="row" style="margin-top:8px"><button data-act="copy-notes">Copy all notes</button><button data-act="notes-file">${inFrame ? 'Get' : 'Download'} as text</button></div></details>` : ''}
+      <div class="row" style="margin-top:8px"><button data-act="copy-notes">Copy all notes</button><button data-act="notes-file">${inFrame ? 'Get' : 'Download'} as text</button><button data-act="pdf" data-kind="notes">Save PDF</button></div></details>` : ''}
   </div>`;
 }
 
@@ -885,6 +966,7 @@ function renderTieResults() {
     <div class="row no-print">
       ${Number.isFinite(num(cp.n)) && Number.isFinite(num(cp.e)) ? '<button class="primary" data-act="tie-save-pt">Save as point</button>' : ''}
       <button data-act="nav" data-view="photos" data-tagto="${esc(cp.name)}">Add photo</button>
+      <button data-act="pdf" data-kind="tie">Save PDF</button>
     </div>
     <details class="no-print"><summary class="small"><b>Notes and report</b></summary>
       <div class="row" style="margin-top:8px"><button data-act="copy-tie">Copy tie sheet</button>${inFrame ? '' : '<button data-act="print">Print</button>'}</div></details>
@@ -1152,7 +1234,7 @@ function viewPoints() {
   $main.innerHTML = `
   <div class="stack">
     <div class="row between"><div><div class="eyebrow">Job points</div><h1>Points</h1></div>
-      <div class="row"><button data-act="pts-csv">${inFrame ? 'Get' : 'Download'} CSV</button></div></div>
+      <div class="row"><button data-act="pts-csv">${inFrame ? 'Get' : 'Download'} CSV</button>${j.points.length ? '<button data-act="pdf" data-kind="pts">Save PDF</button>' : ''}</div></div>
     <div class="panel stack">
       <h3>Add a point</h3>
       <div class="grid3">
@@ -1350,6 +1432,7 @@ $main.addEventListener('click', async (e) => {
       else { btn.dataset.sure = '1'; btn.textContent = 'Delete?'; btn.classList.add('danger'); }
       break;
     }
+    case 'pdf': openPdfDialog(btn.dataset.kind); break;
     case 'copy-notes': copyText(notesToText(j.notes, j.quick ? 'FIELD NOTES' : `FIELD NOTES - ${j.name}${j.client ? ' (' + j.client + ')' : ''}`), 'Notes copied'); break;
     case 'notes-file': offerFile(`field_notes_${new Date().toISOString().slice(0, 10)}.txt`, notesToText(j.notes, j.quick ? 'FIELD NOTES' : `FIELD NOTES - ${j.name}`)); break;
     case 'new-tie': {
