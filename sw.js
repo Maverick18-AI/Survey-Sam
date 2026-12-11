@@ -24,6 +24,8 @@ const ASSETS = [
   'js/angles.js',
   'js/app.js',
   'js/cogo.js',
+  'js/curves-view.js',
+  'js/curves.js',
   'js/level.js',
   'js/lsq.js',
   'js/notes.js',

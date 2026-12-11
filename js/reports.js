@@ -8,6 +8,7 @@ import { ORDERS } from './level.js';
 import { feetInches } from './sewer.js';
 import { tieGeometry, parseTieDirection } from './notes.js';
 import { fixed, signed } from './num.js';
+import { formatStation, curveOutline } from './curves.js';
 
 const has = (v) => v != null && String(v).trim() !== '';
 const unit = (j) => (j.units === 'm' ? 'm' : 'ft');
@@ -301,4 +302,98 @@ export function pointsReport(j, { date = new Date() } = {}) {
 export function pdfName(kind, name) {
   const base = `${kind}_${name || ''}`.replace(/[^\w-]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
   return `${base}.pdf`;
+}
+
+/** Horizontal curve: the curve parts, a sketch, and the stakeout deflections from the PC. */
+export function curveReport(j, c, { narrow = false, date = new Date(), name = '' } = {}) {
+  const u = unit(j), cd = j.coordDecimals ?? 3, sd = j.secDecimals ?? 0;
+  const sta = (v) => formatStation(v, j.units);
+  const dms = (v) => formatDMS(v, sd);
+  const blocks = [crewFields(date)];
+  const items = [
+    ['Delta (central angle)', `${dms(c.delta)} ${c.right ? 'right' : 'left'}`],
+    ['Radius', `${fixed(c.R, 3)} ${u}`],
+    ...(j.units === 'm' ? [] : [['Degree of curve, arc', dms(c.Da)], ['Degree of curve, chord', Number.isFinite(c.Dc) ? dms(c.Dc) : '—']]),
+    ['Tangent T', `${fixed(c.T, 3)} ${u}`], ['Curve length L', `${fixed(c.L, 3)} ${u}`], ['Long chord LC', `${fixed(c.LC, 3)} ${u}`],
+    ['External E', `${fixed(c.E, 3)} ${u}`], ['Middle ordinate M', `${fixed(c.M, 3)} ${u}`],
+  ];
+  if (c.stations) items.push(['PC station', sta(c.stations.PC)], ['PI station', sta(c.stations.PI)], ['PT station', sta(c.stations.PT)]);
+  blocks.push({ type: 'kv', items });
+  if (c.stations) blocks.push({ type: 'text', text: `PT = PC + L. Ahead on the tangent, PI + T would be ${sta(c.stations.PIplusT)}; stationing runs ${fixed(c.stations.PIplusT - c.stations.PT, 2)} ${u} shorter around the curve.`, gray: 0.35 });
+
+  // Sketch: real coordinates when the PI is known, otherwise the curve's own shape
+  const o = curveOutline(c);
+  let map = (p) => p, north = false;
+  if (c.coords) {
+    const a = (c.coords.backAz * Math.PI) / 180, P0 = c.coords.PC;
+    // local x is to the right of the back tangent, local y is along it
+    map = ([x, y]) => [P0.e + y * Math.sin(a) + x * Math.cos(a), P0.n + y * Math.cos(a) - x * Math.sin(a)];
+    north = true;
+  }
+  const PC = map([0, 0]), PI = map(o.PI), PT = map(o.PT);
+  const stakePts = (c.stakes || []).filter((s) => !s.label).map((s) => {
+    const t = s.arc / c.R, side = c.right ? 1 : -1;
+    const [x, y] = map([side * c.R * (1 - Math.cos(t)), c.R * Math.sin(t)]);
+    return { x, y, label: '' };
+  });
+  blocks.push({ type: 'plot', north, height: narrow ? 170 : 230, poly: o.arc.map(map),
+    segs: [{ a: PC, b: PI, dash: true }, { a: PI, b: PT, dash: true }],
+    pts: [{ x: PC[0], y: PC[1], label: 'PC' }, { x: PI[0], y: PI[1], label: 'PI', mark: 'square' }, { x: PT[0], y: PT[1], label: 'PT' }, ...stakePts],
+    caption: north ? 'Curve from the PI and back tangent, not to a set scale' : 'Shape of the curve, not oriented or to scale' });
+
+  if (c.stakes?.length) {
+    const rows = c.stakes.map((s) => ({ bold: !!s.label, cells: narrow
+      ? [`${sta(s.sta)}${s.label ? ` ${s.label}` : ''}`, dms(s.defl), fixed(s.chord, 3), s.sub ? fixed(s.sub, 3) : '']
+      : [sta(s.sta), s.label, fixed(s.arc, 3), dms(s.defl), fixed(s.chord, 3), s.sub ? fixed(s.sub, 3) : ''] }));
+    blocks.push({ type: 'table', title: 'Stakeout from the PC, backsight on the PI',
+      cols: narrow ? [{ h: 'Station' }, { h: 'Deflection', align: 'r' }, { h: 'Chord PC', align: 'r' }, { h: 'Chord', align: 'r' }]
+        : [{ h: 'Station' }, { h: 'Point' }, { h: 'Arc from PC', align: 'r' }, { h: 'Deflection', align: 'r' }, { h: 'Chord from PC', align: 'r' }, { h: 'Chord from last', align: 'r' }],
+      rows: [...rows, { note: `Deflections turned ${c.right ? 'right' : 'left'} from the back tangent (PC toward the PI); the deflection to the PT is half of Delta.` }] });
+    if (c.coords) {
+      blocks.push({ type: 'table', title: 'Stake coordinates', cols: [{ h: 'Station' }, { h: 'Northing', align: 'r' }, { h: 'Easting', align: 'r' }],
+        rows: [...c.stakes.map((s) => ({ bold: !!s.label, cells: [`${sta(s.sta)}${s.label ? ` ${s.label}` : ''}`, fixed(s.n, cd), fixed(s.e, cd)] })),
+          { cells: ['PI', fixed(c.coords.PI.n, cd), fixed(c.coords.PI.e, cd)] }, { cells: ['Center', fixed(c.coords.center.n, cd), fixed(c.coords.center.e, cd)] }] });
+    }
+  } else blocks.push({ type: 'text', text: 'Enter a PI or PC station to get the stakeout table.', gray: 0.4 });
+  blocks.push({ type: 'notes', min: 3, fill: true });
+  const t = `Horizontal curve${name ? `: ${name}` : ''}`;
+  return { title: t, sub: sub(j, `Units ${u}`), footer: t, blocks };
+}
+
+/** Vertical curve: PVC, PVI, PVT, high or low point, and elevations at the station interval. */
+export function verticalCurveReport(j, v, { narrow = false, date = new Date(), name = '' } = {}) {
+  const u = unit(j);
+  const sta = (x) => formatStation(x, j.units);
+  const pct = (g) => `${signed(g, 3)}%`;
+  const blocks = [crewFields(date)];
+  blocks.push({ type: 'kv', items: [
+    ['Grade in g1', pct(v.g1)], ['Grade out g2', pct(v.g2)], ['Grade change A', `${pct(v.A)} (${v.kind})`],
+    ['Curve length', `${fixed(v.length, 2)} ${u}`], ['K', Number.isFinite(v.K) ? fixed(v.K, 1) : '—'], ['Rate of change', `${signed(v.rate, 3)}% per 100 ${u}`],
+    ['PVC', `${sta(v.pvc.sta)}  el ${fixed(v.pvc.elev, 3)}`], ['PVI', `${sta(v.pvi.sta)}  el ${fixed(v.pvi.elev, 3)}`], ['PVT', `${sta(v.pvt.sta)}  el ${fixed(v.pvt.elev, 3)}`],
+    [v.turning ? `${v.turning.kind === 'high' ? 'High' : 'Low'} point` : 'High / low point', v.turning ? `${sta(v.turning.sta)}  el ${fixed(v.turning.elev, 3)}` : 'Not on the curve'],
+    ['Middle ordinate e', `${signed(v.middle, 3)} ${u}`],
+  ] });
+  // Profile with the elevations stretched so the curve reads
+  const lo = Math.min(v.pvc.elev, v.pvt.elev, v.pvi.elev, v.turning?.elev ?? Infinity);
+  const hi = Math.max(v.pvc.elev, v.pvt.elev, v.pvi.elev, v.turning?.elev ?? -Infinity);
+  const ex = Math.max(1, Math.min(200, (v.length * 0.3) / Math.max(hi - lo, 1e-6)));
+  const P = (s, z) => [s - v.pvc.sta, (z - lo) * ex];
+  const poly = [];
+  for (let i = 0; i <= 48; i++) {
+    const x = (v.length * i) / 48;
+    poly.push(P(v.pvc.sta + x, v.pvc.elev + (v.g1 / 100) * x + ((v.A / 100) * x * x) / (2 * v.length)));
+  }
+  const at = (r) => { const [x, y] = P(r.sta, r.elev); return { x, y, label: r.label }; };
+  blocks.push({ type: 'plot', north: false, height: narrow ? 140 : 180, poly,
+    segs: [{ a: P(v.pvc.sta, v.pvc.elev), b: P(v.pvi.sta, v.pvi.elev), dash: true }, { a: P(v.pvi.sta, v.pvi.elev), b: P(v.pvt.sta, v.pvt.elev), dash: true }],
+    pts: [{ ...at({ ...v.pvi, label: 'PVI' }), mark: 'square' }, at({ ...v.pvc, label: 'PVC' }), at({ ...v.pvt, label: 'PVT' }),
+      ...(v.turning ? [at({ ...v.turning, label: v.turning.kind === 'high' ? 'High' : 'Low' })] : [])],
+    caption: `Profile, vertical exaggerated about ${fixed(ex, 0)}x` });
+  blocks.push({ type: 'table', title: 'Curve elevations',
+    cols: [{ h: 'Station' }, { h: narrow ? 'Tangent' : 'Tangent elev', align: 'r' }, { h: 'Offset', align: 'r' }, { h: narrow ? 'Curve' : 'Curve elev', align: 'r' }, { h: 'Grade', align: 'r' }],
+    rows: v.rows.map((r) => ({ bold: !!r.label, cells: [`${sta(r.sta)}${r.label ? ` ${r.label}` : ''}`, fixed(r.tangent, 3), signed(r.offset, 3), fixed(r.elev, 3), `${signed(r.grade, 3)}%`] })) });
+  if (v.at) blocks.push({ type: 'text', text: `At ${sta(v.at.sta)}: elevation ${fixed(v.at.elev, 3)}, grade ${signed(v.at.grade, 3)}%${v.at.onCurve ? '' : ' (on the tangent, off the curve)'}.` });
+  blocks.push({ type: 'notes', min: 3, fill: true });
+  const t = `Vertical curve${name ? `: ${name}` : ''}`;
+  return { title: t, sub: sub(j, `Units ${u}`), footer: t, blocks };
 }
