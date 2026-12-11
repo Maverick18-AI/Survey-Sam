@@ -1304,6 +1304,107 @@ def check_ties():
         record(sec, near(g['n'], n_, mpf('1e-9')) and near(g['e'], e_, mpf('1e-9')), f'tie {t}: {g}')
 
 
+# ---------------------------------------------------------------- grade staking
+
+def sta_text(hund, base):
+    """Station text from a whole number of hundredths (ft) or thousandths (m)."""
+    neg = hund < 0
+    q = abs(hund)
+    scale = 100 if base == 100 else 1000
+    whole, frac = divmod(q, scale)
+    a, b = divmod(whole, base)
+    w = 2 if base == 100 else 3
+    return f"{'-' if neg else ''}{a}+{b:0{w}d}.{frac:0{w}d}"
+
+
+def half_up(x, d):
+    q = Decimal(x.numerator) / Decimal(x.denominator) if isinstance(x, F) else Decimal(str(x))
+    return abs(q).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP)
+
+
+def check_grade():
+    sec = 'Grade staking: stations, profile grades, grade rod, cut/fill text'
+    # Stations: format and read back
+    cases, meta = [], []
+    for _ in range(1500):
+        units = rng.choice(['ft', 'm'])
+        base = 100 if units == 'ft' else 1000
+        h = rng.randint(-5000, 500000)
+        want = sta_text(h, base)
+        v = F(h, 100 if units == 'ft' else 1000)
+        cases.append({'fn': 'grade.formatStation', 'args': [float(v), units]})
+        cases.append({'fn': 'grade.parseStation', 'args': [want, units]})
+        meta.append((want, v, units))
+    res = run_js(cases)
+    for i, (want, v, units) in enumerate(meta):
+        f, p = res[2 * i], res[2 * i + 1]
+        record(sec, f.get('ok') == want, f'formatStation({float(v)}, {units}) = {f}, want {want}')
+        record(sec, 'ok' in p and near(p['ok'], v, mpf('1e-9')), f'parseStation({want}) = {p}, want {float(v)}')
+
+    # Whole sheets: profile or grade line, level or elevation shots
+    cases, meta = [], []
+    for _ in range(700):
+        units = rng.choice(['ft', 'm'])
+        base = 100 if units == 'ft' else 1000
+        d = 2 if units == 'ft' else 3
+        stakes, want = [], []
+        if rng.random() < 0.5:
+            n = rng.randint(2, 5)
+            stas = sorted(rng.sample(range(0, 200000, 25), n))
+            pts = [(F(s, 100), F(rng.randint(10000, 99999), 100)) for s in stas]
+            design = {'mode': 'profile', 'points': [{'sta': sta_text(s * 1, base) if units == 'ft' else sta_text(s * 10, base), 'elev': str(float(e))} for s, e in zip(stas, (e for _, e in pts))]}
+            lo, hi_s = pts[0][0], pts[-1][0]
+
+            def des(x, pts=pts):
+                for (a, ea), (b, eb) in zip(pts, pts[1:]):
+                    if a <= x <= b:
+                        return ea + (eb - ea) * (x - a) / (b - a)
+            pick = lambda: F(rng.randint(int(lo * 100), int(hi_s * 100)), 100)
+        else:
+            s0 = F(rng.randint(0, 100000), 100)
+            e0 = F(rng.randint(10000, 99999), 100)
+            gr = F(rng.randint(-8000, 8000), 1000)
+            design = {'mode': 'grade', 'sta': sta_text(int(s0 * 100), base) if units == 'ft' else sta_text(int(s0 * 1000), base), 'elev': str(float(e0)), 'grade': str(float(gr))}
+            des = lambda x, s0=s0, e0=e0, gr=gr: e0 + gr / 100 * (x - s0)
+            pick = lambda: F(rng.randint(0, 200000), 100)
+        rod = rng.random() < 0.6
+        hi = F(rng.randint(10000, 99999), 100) + 5
+        for _ in range(rng.randint(1, 6)):
+            x = pick()
+            dz = des(x)
+            ground = dz + F(rng.randint(-600, 600), 100)
+            if rng.random() < 0.1:
+                ground = dz + F(rng.choice([-1, 1]) * 5, 10 ** (d + 1))   # exactly half a unit: rounds away from zero
+            shot = hi - ground if rod else ground
+            sx = sta_text(int(x * 100), base) if units == 'ft' else sta_text(int(x * 1000), base)
+            stakes.append({'sta': sx, 'off': rng.choice(['', '10 L', '5.5 R']), 'to': 'CL', 'shot': str(float(shot))})
+            cf = dz - ground
+            q = half_up(cf, d)
+            txt = 'ON GRADE' if q == 0 else f"{'C' if cf < 0 else 'F'} {q:.{d}f}"
+            want.append((dz, ground, hi - dz if rod else None, cf, txt))
+        g = {'design': design, 'shots': 'rod' if rod else 'elev', 'hi': str(float(hi)), 'stakes': stakes}
+        cases.append({'fn': 'grade.computeGradeSheet', 'args': [g, units]})
+        meta.append((g, units, want))
+    res = run_js(cases)
+    for (g, units, want), r in zip(meta, res):
+        if 'error' in r:
+            record(sec, False, f'app threw on a grade sheet: {r["error"]}')
+            continue
+        rows = r['ok']['rows']
+        if len(rows) != len(want):
+            record(sec, False, f'{len(rows)} rows for {len(want)} stakes')
+            continue
+        for row, (dz, ground, grod, cf, txt) in zip(rows, want):
+            if row['error']:
+                record(sec, False, f'app refused a valid stake {row["sta"]}: {row["error"]} ({g["design"]})')
+                continue
+            ok = near(row['design'], dz, mpf('1e-7')) and near(row['shotElev'], ground, mpf('1e-7')) and near(row['cutFill'], cf, mpf('1e-7'))
+            if grod is not None:
+                ok &= near(row['gradeRod'], grod, mpf('1e-7'))
+            record(sec, ok, f'stake {row["sta"]}: design {row["design"]} vs {float(dz)}, cut/fill {row["cutFill"]} vs {float(cf)}')
+            record(sec, row['cfText'] == txt, f'stake {row["sta"]} cut/fill text {row["cfText"]}, want {txt} (exact {cf})')
+
+
 # ---------------------------------------------------------------- display rounding
 
 def check_rounding():
