@@ -10,7 +10,7 @@
 //   { type: 'text', text, gray, size }
 //   { type: 'table', cols: [{ h, align: 'r', wrap: true }], rows: [{ cells, bold } | { note }] }
 //        a cell of null prints a blank line to write on
-//   { type: 'plot', height, poly, segs, pts }           a plan sketch, north up
+//   { type: 'plot', height, poly, segs, pts, north }    a plan sketch, north up (north: false for a profile)
 //   { type: 'notes', min, fill, label }                 ruled lines for handwritten notes
 //   { type: 'group', blocks }                           keep these on one page when possible
 //   { type: 'book', cols: [{ h, w, align }], rows, split, spread }
@@ -454,7 +454,8 @@ function drawPlot(ops, b, x, y, w, h, font) {
       ops.push({ t: 'text', x: px + (right ? 5 : -5), y: py + (py < cy ? -4 : font + 2), s: p.label, size: font - 0.5, align: right ? 'left' : 'right' });
     }
   }
-  // North arrow in the top right corner
+  // North arrow in the top right corner (left off for profiles: north: false)
+  if (b.north === false) { if (b.caption) ops.push({ t: 'text', x: x + 4, y: y + h - 4, s: b.caption, size: font - 1.5, gray: 0.45 }); return; }
   const nx = x + w - 12, ny = y + 8;
   ops.push({ t: 'line', x1: nx, y1: ny + 16, x2: nx, y2: ny, w: 1 });
   ops.push({ t: 'line', x1: nx - 3, y1: ny + 5, x2: nx, y2: ny, w: 1 });

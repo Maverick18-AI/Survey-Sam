@@ -24,8 +24,9 @@ Independent methods used:
   sewer      exact fractions for feet, inches and eighths
   stadia     inclined sight as slope distance K*s*cos(a) + C, then resolved by cos/sin,
              not the app's cos^2 / sin(2a) forms; level sight balance by exact fractions
-  grade      exact fractions: design by proportion along each profile leg, cut/fill
-             as rod minus grade rod, stations rebuilt from whole hundredths
+  curves     horizontal: tangent lines intersected and every stake placed on the circle
+             about its center at 50 digits, then measured back by inverse (atan2/sqrt);
+             vertical: the curve as a quadratic Bezier on PVC-PVI-PVT in exact fractions
 """
 import json
 import random
@@ -1043,6 +1044,143 @@ def check_stadia():
         record(sec, ok, f'level stadia mismatch: length {st["length"]} vs {float(length)}, fails {st["midFails"]} vs {fails}')
 
 
+# ---------------------------------------------------------------- curves
+
+def mp_inv(a, b):
+    dn, de = b[0] - a[0], b[1] - a[1]
+    return sqrt(dn * dn + de * de), wrap360(degrees(atan2(de, dn)))
+
+
+def check_curves():
+    sec = 'Curves: horizontal parts, stations, deflections, coordinates; vertical curve elevations'
+    cases, meta = [], []
+    known_keys = ['R', 'Da', 'Dc', 'T', 'L', 'LC', 'E', 'M']
+    for trial in range(800):
+        units = rng.choice(['ft', 'm'])
+        dsec = rng.randint(60, 179 * 3600)                  # whole seconds, 0°01' to 179°
+        delta = mpf(dsec) / 3600
+        R = mpf(rng.randint(5000, 500000)) / 100            # 50 to 5000
+        right = rng.random() < 0.5
+        back = mpf(rng.randint(0, 360 * 3600 - 1)) / 3600
+        PI = (mpf(rng.randint(100000, 900000)) / 100, mpf(rng.randint(100000, 900000)) / 100)
+        s = 1 if right else -1
+        # Geometry: center, PC and PT on the circle; PI where the two tangents cross
+        # Center at the origin, PC and PT on the circle, PI where the two tangents cross, then shift so the PI lands on its coordinates
+        cen = (mpf(0), mpf(0))
+        th_pc = radians(back - s * 90)                      # direction center -> PC
+        th_pt = radians(back - s * 90 + s * delta)
+        PCl = (R * cos(th_pc), R * sin(th_pc))
+        PTl = (R * cos(th_pt), R * sin(th_pt))
+        t1 = (cos(radians(back)), sin(radians(back)))       # back tangent direction
+        t2 = (cos(radians(back + s * delta)), sin(radians(back + s * delta)))
+        # Solve PCl + a*t1 = PTl + c*t2 for a
+        det = t1[0] * (-t2[1]) - (-t2[0]) * t1[1]
+        rx, ry = PTl[0] - PCl[0], PTl[1] - PCl[1]
+        a = (rx * (-t2[1]) - (-t2[0]) * ry) / det
+        PIl = (PCl[0] + a * t1[0], PCl[1] + a * t1[1])
+        shift = (PI[0] - PIl[0], PI[1] - PIl[1])
+        mv = lambda p: (p[0] + shift[0], p[1] + shift[1])
+        PCg, PTg, CEN = mv(PCl), mv(PTl), mv(cen)
+        T = mp_inv(PCg, PI)[0]
+        LC = mp_inv(PCg, PTg)[0]
+        L = R * radians(delta)
+        E = mp_inv(PI, CEN)[0] - R
+        mid = ((PCg[0] + PTg[0]) / 2, (PCg[1] + PTg[1]) / 2)
+        M = R - mp_inv(CEN, mid)[0]
+        parts = {'R': R, 'T': T, 'L': L, 'LC': LC, 'E': E, 'M': M, 'Da': mpf(18000) / (pi * R), 'Dc': degrees(2 * mp.asin(mpf(50) / R))}
+        known = rng.choice(known_keys if units == 'ft' else ['R', 'T', 'L', 'LC', 'E', 'M'])
+        value = parts[known]
+        if known in ('E', 'M') and delta < 1:
+            known, value = 'R', R                           # E and M are too small to give R back to 1e-9
+        sta_pi = mpf(rng.randint(0, 9999999)) / 100
+        interval = rng.choice([10, 20, 25, 50, 100])
+        args = {'delta': float(delta), 'known': known, 'value': mp.nstr(value, 20), 'dir': 'R' if right else 'L', 'units': units,
+                'stationAt': 'PI', 'station': mp.nstr(sta_pi, 12), 'interval': str(interval),
+                'piN': mp.nstr(PI[0], 15), 'piE': mp.nstr(PI[1], 15), 'backAz': float(back)}
+        cases.append({'fn': 'curves.horizontalCurve', 'args': [args]})
+        meta.append((args, parts, sta_pi, interval, PCg, PTg, CEN, back, s, R, delta))
+    res = run_js(cases)
+    for (args, parts, sta_pi, interval, PCg, PTg, CEN, back, s, R, delta), r in zip(meta, res):
+        if 'error' in r:
+            record(sec, False, f'app refused a valid curve {args}: {r["error"]}')
+            continue
+        o = r['ok']
+        rel = lambda x, w: near(x, w, mpf('1e-8') * max(1, abs(w)))
+        ok = all(rel(o[k], parts[k]) for k in ('R', 'T', 'L', 'LC', 'E', 'M', 'Da'))
+        ok &= rel(o['Dc'], parts['Dc']) if R >= 50 else True
+        pc_sta = sta_pi - parts['T']
+        ok &= near(o['stations']['PC'], pc_sta, mpf('1e-6')) and near(o['stations']['PT'], pc_sta + parts['L'], mpf('1e-6'))
+        ok &= near(o['coords']['PC']['n'], PCg[0], mpf('1e-6')) and near(o['coords']['PC']['e'], PCg[1], mpf('1e-6'))
+        ok &= near(o['coords']['PT']['n'], PTg[0], mpf('1e-6')) and near(o['coords']['PT']['e'], PTg[1], mpf('1e-6'))
+        ok &= near(o['coords']['center']['n'], CEN[0], mpf('1e-6')) and near(o['coords']['center']['e'], CEN[1], mpf('1e-6'))
+        # Every stake: on the circle at its arc distance, and the deflection/chord measured back from the PC
+        stakes = o['stakes']
+        want = [pc_sta] + [k * interval for k in range(int(mp.floor(pc_sta / interval)) + 1, int(mp.ceil((pc_sta + parts['L']) / interval)) + 1)
+                           if pc_sta + mpf('1e-7') < k * interval < pc_sta + parts['L'] - mpf('1e-7')] + [pc_sta + parts['L']]
+        ok &= len(stakes) == len(want)
+        for st, w in zip(stakes, want):
+            arc = w - pc_sta
+            th = radians(back - s * 90) + s * arc / R
+            P = (CEN[0] + R * cos(th), CEN[1] + R * sin(th))
+            chord, az = mp_inv(PCg, P) if arc > 0 else (mpf(0), wrap360(back))
+            defl = angdiff(az, back) if arc > 0 else mpf(0)
+            ok &= near(st['sta'], w, mpf('1e-6')) and near(st['chord'], chord, mpf('1e-6')) and near(st['defl'], defl, mpf('1e-8'))
+            ok &= near(st['n'], P[0], mpf('1e-6')) and near(st['e'], P[1], mpf('1e-6'))
+        record(sec, ok, f'horizontal curve mismatch {args}')
+
+    # Vertical curves against a quadratic Bezier through PVC, PVI, PVT (exact fractions)
+    cases, meta = [], []
+    for trial in range(800):
+        g1 = F(rng.randint(-800, 800), 100)
+        g2 = F(rng.randint(-800, 800), 100)
+        L = F(rng.randint(20, 2000) * 5)
+        pvi = F(rng.randint(100000, 9000000), 100)
+        zpvi = F(rng.randint(10000, 300000), 100)
+        interval = rng.choice([10, 20, 25, 50, 100])
+        at = pvi + F(rng.randint(-int(L), int(L)), 2)
+        pvc, pvt = pvi - L / 2, pvi + L / 2
+        z0, z2 = zpvi - g1 / 100 * L / 2, zpvi + g2 / 100 * L / 2
+
+        def bez(x, pvc=pvc, pvt=pvt, z0=z0, z2=z2, zpvi=zpvi, g1=g1, g2=g2, L=L):   # bind this trial's values
+            if x <= pvc:
+                return z0 + g1 / 100 * (x - pvc)
+            if x >= pvt:
+                return z2 + g2 / 100 * (x - pvt)
+            t = (x - pvc) / L                               # x is linear in t for the Bezier, since the PVI is halfway
+            return (1 - t) ** 2 * z0 + 2 * t * (1 - t) * zpvi + t * t * z2
+        args = {'g1': str(float(g1)), 'g2': str(float(g2)), 'length': str(int(L)), 'pviSta': str(float(pvi)), 'pviElev': str(float(zpvi)),
+                'interval': str(interval), 'at': str(float(at)), 'units': rng.choice(['ft', 'm'])}
+        den = z0 - 2 * zpvi + z2
+        turn = None
+        if den != 0:
+            tt = (z0 - zpvi) / den
+            if 0 < tt < 1:
+                turn = (pvc + tt * L, bez(pvc + tt * L))
+        cases.append({'fn': 'curves.verticalCurve', 'args': [args]})
+        meta.append((args, bez, pvc, pvt, z0, z2, turn, at, g1, g2, L))
+    res = run_js(cases)
+    fq = lambda x: mpf(x.numerator) / x.denominator
+    for (args, bez, pvc, pvt, z0, z2, turn, at, g1, g2, L), r in zip(meta, res):
+        if 'error' in r:
+            record(sec, False, f'app refused a valid vertical curve {args}: {r["error"]}')
+            continue
+        o = r['ok']
+        ok = near(o['pvc']['elev'], fq(z0), mpf('1e-9')) and near(o['pvt']['elev'], fq(z2), mpf('1e-9'))
+        ok &= near(o['pvc']['sta'], fq(pvc), mpf('1e-9')) and near(o['pvt']['sta'], fq(pvt), mpf('1e-9'))
+        A = g2 - g1
+        ok &= (o['K'] == {'nonfinite': 'Infinity'}) if A == 0 else near(o['K'], fq(L / abs(A)), mpf('1e-12') * fq(L / abs(A)))   # relative: a 0.01% grade change gives K in the millions
+        ok &= near(o['middle'], fq(bez(pvc + L / 2) - (z0 + g1 / 100 * L / 2)), mpf('1e-9'))   # curve minus PVI
+        if turn is None:
+            ok &= o['turning'] is None
+        else:
+            ok &= o['turning'] is not None and near(o['turning']['sta'], fq(turn[0]), mpf('1e-7')) and near(o['turning']['elev'], fq(turn[1]), mpf('1e-9'))
+        for row in o['rows']:
+            x = F(str(row['sta'])) if isinstance(row['sta'], float) else F(row['sta'])
+            ok &= near(row['elev'], fq(bez(x)), mpf('1e-7'))
+        ok &= near(o['at']['elev'], fq(bez(at)), mpf('1e-9'))
+        record(sec, ok, f'vertical curve mismatch {args}')
+
+
 # ---------------------------------------------------------------- sewer
 
 def check_sewer():
@@ -1290,7 +1428,7 @@ def check_rounding():
 # ---------------------------------------------------------------- main
 
 if __name__ == '__main__':
-    for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_stadia, check_grade, check_sewer, check_ties, check_rounding):
+    for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_stadia, check_curves, check_sewer, check_ties, check_rounding):
         fn()
     total_fail = 0
     print(f'Survey Buddy independent math check (seed {seed}, {mp.dps}-digit reference)\n')

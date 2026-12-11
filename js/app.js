@@ -13,7 +13,7 @@ import { PAPERS, reportPDF } from './sheet.js';
 import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
 import { renderPipes, pipesIcon } from './pipes-view.js';
-import { renderGrade, gradeIcon, gradePdf } from './grade-view.js';
+import { renderCurves, curvesIcon, curvePdf } from './curves-view.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
 import { getFix, cleanFix, parseLatLon, formatLatLon, accuracyText, isRough, mapsUrl, directionsUrl, GPS_NOTE } from './geo.js';
 
@@ -138,7 +138,7 @@ function pdfReport(kind, narrow) {
     case 'tie': return cpt2() ? [tieReport(j, cpt2(), o), pdfName('control', cpt2().name)] : null;
     case 'notes': return [notesReport(j, j.notes, o), pdfName('field_notes', date.toISOString().slice(0, 10))];
     case 'pts': return [pointsReport(j, o), pdfName('points', j.quick ? '' : j.name)];
-    case 'grade': return gradePdf(j, ui.grade, o);
+    case 'curve': return curvePdf(j, ui.curves, o);
     default: return null;
   }
 }
@@ -205,7 +205,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'grade'];
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -224,7 +224,7 @@ function render() {
   const crumbs = [];
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, grade: viewGrade })[v]();
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Buddy` : 'Survey Buddy';
 }
 
@@ -263,9 +263,9 @@ function viewPipes() {
   renderPipes($main, { units: unit(job()), state: (ui.pipes = ui.pipes || {}), save: () => persist() });
 }
 
-// ---------- grade and cut/fill staking (js/grade-view.js) ----------
-function viewGrade() {
-  renderGrade($main, { job: job(), state: (ui.grade = ui.grade || {}), save: () => persist(), toast, copy: copyText });
+// ---------- curves (js/curves-view.js) ----------
+function viewCurves() {
+  renderCurves($main, { job: job(), state: (ui.curves = ui.curves || {}), save: () => persist() });
 }
 
 // ---------- home: tools first ----------
@@ -297,6 +297,7 @@ function viewJob() {
       ${tool('new-lev', '', icons.level, 'Level run', 'BS / FS book, elevations, misclosure and adjustment')}
       ${tool('new-sew', '', icons.sewer, 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow')}
       ${tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angles, stadia')}
+      ${tool('nav', 'curves', curvesIcon, 'Curves', 'Horizontal and vertical curves, stakeout deflections')}
       ${tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import or export CSV`)}
       ${tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`)}
       ${tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`)}
