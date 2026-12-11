@@ -13,6 +13,7 @@ import { PAPERS, reportPDF } from './sheet.js';
 import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
 import { renderPipes, pipesIcon } from './pipes-view.js';
+import { renderImport } from './import-view.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
 
 // ---------- state ----------
@@ -202,7 +203,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes'];
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'import'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -220,8 +221,9 @@ function render() {
   const j = job();
   const crumbs = [];
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
+  if (v === 'import') crumbs.push(`<a href="#points">Points</a>`);
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes })[v]();
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, import: viewImport })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Buddy` : 'Survey Buddy';
 }
 
@@ -260,6 +262,16 @@ function viewPipes() {
   renderPipes($main, { units: unit(job()), state: (ui.pipes = ui.pipes || {}), save: () => persist() });
 }
 
+// ---------- data collector import (js/import-view.js) ----------
+function viewImport() {
+  renderImport($main, {
+    job: job(), toast, upsertPoints,
+    newTraverse: store.newTraverse, newLevel: store.newLevel,
+    addTraverse: (t) => { job().traverses.push(t); ui.travId = t.id; persist(true); go('traverse'); },
+    addLevel: (l) => { job().levels.push(l); ui.levId = l.id; persist(true); go('level'); },
+  });
+}
+
 // ---------- home: tools first ----------
 function viewJob() {
   const j = job();
@@ -289,7 +301,7 @@ function viewJob() {
       ${tool('new-lev', '', icons.level, 'Level run', 'BS / FS book, elevations, misclosure and adjustment')}
       ${tool('new-sew', '', icons.sewer, 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow')}
       ${tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angles, stadia')}
-      ${tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import or export CSV`)}
+      ${tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import collector files or CSV`)}
       ${tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`)}
       ${tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`)}
       ${tool('nav', 'photos', icons.photo, 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`)}
@@ -1435,11 +1447,9 @@ function viewPoints() {
       </table></div>` : '<p class="muted" style="margin:0">No points yet. Add one above, save them from a traverse, or import a CSV.</p>'}
     </div>
     <div class="panel stack">
-      <h3>Import PNEZD CSV</h3>
-      <p class="small muted" style="margin:0">Point, Northing, Easting, Elevation, Description. One point per line. A point number that already exists is replaced.</p>
-      <textarea id="pts-import" placeholder="101,5000.000,5000.000,100.25,IP FND"></textarea>
-      <div class="row"><button class="primary" data-act="import-pts">Import</button>
-        <label class="btn" style="flex-direction:row;color:var(--ink);font-size:1rem">Choose a file<input id="pts-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden></label></div>
+      <h3>Import points</h3>
+      <p class="small muted" style="margin:0">Bring in a CSV or TXT point file in any column order, or a Carlson .rw5, Trimble JobXML or Leica GSI file, with a preview before anything is added.</p>
+      <div class="row"><button class="primary" data-act="nav" data-view="import">Import a file</button></div>
     </div>
   </div>`;
 }
@@ -1650,7 +1660,6 @@ $main.addEventListener('click', async (e) => {
     }
     case 'del-pt': j.points.splice(+btn.dataset.i, 1); persist(true); viewPoints(); break;
     case 'pts-csv': offerFile(`${j.name.replace(/[^\w-]+/g, '_')}_points.csv`, pointsToCSV(j.points, j.coordDecimals ?? 3), 'text/csv'); break;
-    case 'import-pts': importPoints(val('pts-import')); break;
   }
 });
 function addNote() {
@@ -1662,14 +1671,6 @@ function addNote() {
   persist(true); viewNotes(); toast('Note added');
 }
 const val = (id) => (document.getElementById(id)?.value ?? '').trim();
-
-function importPoints(text) {
-  const { points, errors } = parsePNEZD(text);
-  if (!points.length) { toast(errors[0] || 'No points found'); return; }
-  const r = upsertPoints(points);
-  viewPoints();
-  toast(`${r.added} added, ${r.replaced} replaced${errors.length ? `, ${errors.length} lines skipped` : ''}`);
-}
 
 $main.addEventListener('input', (e) => {
   const el = e.target;
@@ -1760,7 +1761,6 @@ $main.addEventListener('change', (e) => {
       catch (err) { toast(err.message || 'That file could not be read'); }
     });
   }
-  if (el.id === 'pts-file' && el.files?.[0]) el.files[0].text().then(importPoints);
   if ((el.id === 'ph-camera' || el.id === 'ph-pick') && el.files?.length) addPhotos([...el.files]);
 });
 

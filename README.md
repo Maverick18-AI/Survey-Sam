@@ -6,7 +6,13 @@ A web app for survey field work that runs on a phone or PC. There's no build ste
 - **Jobs.** Each job has its own settings for feet or meters, bearings or azimuths, how many decimals to show on seconds, and coordinate decimals. Jobs are saved in the browser, and you can back them up or restore them with a JSON file.
 - **Traverse calculator.** It handles a closed loop or a connecting traverse, entered as interior angles, angles right, or bearings and azimuths. It shows the unadjusted courses as measured, then angular misclosure and balancing, linear misclosure, precision ratio, and a choice of adjustment: least squares (weighted by angle and distance standard errors, with residuals, standard error of unit weight, a chi-square test and coordinate standard deviations) or compass rule (Bowditch). It also gives adjusted coordinates, area in sq ft and acres or m² and hectares, a sketch, CSV export and a text report.
 - **COGO.** Inverse, a point from a direction and distance, three kinds of intersection (direction and direction, distance and distance, direction and distance), and an angle converter.
-- **Points.** A list of points per job, with PNEZD CSV import and export.
+- **Points.** A list of points per job, with CSV export.
+- **Data collector import.** Points → Import a file reads, on the device:
+  - CSV or TXT point files in any column order (PNEZD, PENZD, NEZ and so on), comma, tab, space or semicolon separated, with a header row recognized when there is one. You confirm the columns in a preview before anything is added.
+  - Carlson SurvCE/SurvPC `.rw5`: stored points, GPS grid points (GS) and side shots reduced from the setup, backsight, HI and HR. A chain of TR shots can become an angles-right traverse. Shots to stored points are listed as checks.
+  - Trimble JobXML (`.jxl`): reduced grid points, skipping deleted ones. JobXML stores meters, so you pick US survey or international feet for a feet job.
+  - Leica GSI-8 and GSI-16: points from words 81/82/83, and digital level readings (331/332/333) as a level run with its length from the sight distances.
+  Parsers are in `js/collector.js` with sample files in `tests/samples/`.
 
 - **Save PDF.** Traverses, level runs, sewer measure downs, control ties, field notes and the points list each have a Save PDF button. Pick the paper:
   - Letter (8½ × 11 in).
