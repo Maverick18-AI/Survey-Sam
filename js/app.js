@@ -14,6 +14,7 @@ import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
 import { renderPipes, pipesIcon } from './pipes-view.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
+import { initBackup, mountBackupPanel } from './backup-view.js';
 
 // ---------- state ----------
 const data = store.load();
@@ -228,7 +229,7 @@ function render() {
 // ---------- jobs ----------
 function viewJobs() {
   const storageNote = store.canPersist() ? '' :
-    `<div class="notice">This browser is not letting the app save. Your work stays only until you close the page, so use Back up all jobs before you leave.</div>`;
+    `<div class="notice">This browser is not letting the app save. Your work stays only until you close the page, so save a backup file below before you leave.</div>`;
   $main.innerHTML = `
   <div class="stack">
     <div class="row between">
@@ -244,15 +245,9 @@ function viewJobs() {
           <span class="small muted">${j.traverses.length} traverse${j.traverses.length === 1 ? '' : 's'} · ${j.points.length} point${j.points.length === 1 ? '' : 's'} · ${unit(j)} · ${j.dirMode === 'azimuth' ? 'azimuths' : 'bearings'}</span>
         </button>`).join('') || '<p class="muted">No jobs yet. Start one with New job.</p>'}
     </div>
-    <div class="panel stack">
-      <h3>Back up and restore</h3>
-      <p class="small muted" style="margin:0">Jobs are saved in this browser on this device. Back them up to keep a copy or move them to another phone or computer. Photos are not in the backup file, so save the ones you need from Site photos.</p>
-      <div class="row">
-        <button data-act="backup">Back up all jobs</button>
-        <label class="btn" style="flex-direction:row;color:var(--ink);font-size:1rem">Restore from a backup file<input id="restore-file" type="file" accept=".json,application/json" hidden></label>
-      </div>
-    </div>
+    <div id="backup-panel"></div>
   </div>`;
+  mountBackupPanel(document.getElementById('backup-panel'));
 }
 
 // ---------- pipe reference (js/pipes-view.js) ----------
@@ -1184,7 +1179,7 @@ function viewPhotos() {
         <label class="btn" style="flex-direction:row;font-size:1rem;color:var(--ink)">Choose photos<input id="ph-pick" type="file" accept="image/*" multiple hidden></label>
         <span class="small muted" id="ph-status"></span>
       </div>
-      <p class="hint" style="margin:0">Photos are made smaller and kept on this device. They are not in the job backup file, so save any you need to keep.</p>
+      <p class="hint" style="margin:0">Photos are made smaller and kept on this device. Back them up with your jobs from the Jobs screen.</p>
     </div>
     ${tags.length ? `<div class="row" style="gap:6px"><button class="chip" data-act="ph-filter" data-tag="" aria-pressed="${!filter}">All</button>${tags.map((t) => `<button class="chip" data-act="ph-filter" data-tag="${esc(t)}" aria-pressed="${filter.toUpperCase() === t.toUpperCase()}">${esc(t)}</button>`).join('')}</div>` : ''}
     ${shown.length ? `<div class="gallery">${shown.map((ph) => `<button class="tile" data-act="view-photo" data-id="${ph.id}">
@@ -1490,7 +1485,6 @@ $main.addEventListener('click', async (e) => {
       data.jobs.splice(1, 0, nj); ui.jobId = nj.id; persist(true); go('job'); break;
     }
     case 'open-job': ui.jobId = btn.dataset.id; go('job'); break;
-    case 'backup': offerFile(`survey-buddy-backup-${new Date().toISOString().slice(0, 10)}.json`, store.exportJSON({ jobs: data.jobs }), 'application/json'); break;
     case 'nav': if (btn.dataset.tagto != null) ui.photoTag = btn.dataset.tagto; go(btn.dataset.view); break;
     case 'new-trav': {
       const nt = store.newTraverse(`Traverse ${j.traverses.length + 1}`);
@@ -1754,12 +1748,6 @@ $main.addEventListener('input', (e) => {
 
 $main.addEventListener('change', (e) => {
   const el = e.target;
-  if (el.id === 'restore-file' && el.files?.[0]) {
-    el.files[0].text().then((txt) => {
-      try { const n = store.importJSON(data, txt); persist(true); viewJobs(); toast(`${n} job${n === 1 ? '' : 's'} restored`); }
-      catch (err) { toast(err.message || 'That file could not be read'); }
-    });
-  }
   if (el.id === 'pts-file' && el.files?.[0]) el.files[0].text().then(importPoints);
   if ((el.id === 'ph-camera' || el.id === 'ph-pick') && el.files?.length) addPhotos([...el.files]);
 });
@@ -1775,4 +1763,5 @@ $main.addEventListener('keydown', (e) => {
   else document.querySelector('[data-act="add-row"], [data-act="add-lrow"]')?.click();
 });
 
+initBackup({ data, save: () => persist(true), toast, offerFile });
 render();
