@@ -14,6 +14,7 @@ import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
 import { renderPipes, pipesIcon } from './pipes-view.js';
 import { renderCurves, curvesIcon, curvePdf } from './curves-view.js';
+import { renderGrade, gradeIcon, gradePdf } from './grade-view.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
 import { getFix, cleanFix, parseLatLon, formatLatLon, accuracyText, isRough, mapsUrl, directionsUrl, GPS_NOTE } from './geo.js';
 
@@ -139,6 +140,7 @@ function pdfReport(kind, narrow) {
     case 'notes': return [notesReport(j, j.notes, o), pdfName('field_notes', date.toISOString().slice(0, 10))];
     case 'pts': return [pointsReport(j, o), pdfName('points', j.quick ? '' : j.name)];
     case 'curve': return curvePdf(j, ui.curves, o);
+    case 'grade': return gradePdf(j, ui.grade, o);
     default: return null;
   }
 }
@@ -205,7 +207,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves'];
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -225,7 +227,7 @@ function render() {
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
   if (v === 'import') crumbs.push(`<a href="#points">Points</a>`);
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves })[v]();
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Buddy` : 'Survey Buddy';
 }
 
@@ -265,6 +267,11 @@ function viewPipes() {
 }
 
 // ---------- curves (js/curves-view.js) ----------
+// ---------- grade and cut/fill staking (js/grade-view.js) ----------
+function viewGrade() {
+  renderGrade($main, { job: job(), state: (ui.grade = ui.grade || {}), save: () => persist(), toast, copy: copyText });
+}
+
 function viewCurves() {
   renderCurves($main, { job: job(), state: (ui.curves = ui.curves || {}), save: () => persist() });
 }

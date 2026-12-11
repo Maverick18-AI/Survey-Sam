@@ -1428,7 +1428,7 @@ def check_rounding():
 # ---------------------------------------------------------------- main
 
 if __name__ == '__main__':
-    for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_stadia, check_curves, check_sewer, check_ties, check_rounding):
+    for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_stadia, check_curves, check_grade, check_sewer, check_ties, check_rounding):
         fn()
     total_fail = 0
     print(f'Survey Buddy independent math check (seed {seed}, {mp.dps}-digit reference)\n')
