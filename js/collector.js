@@ -360,6 +360,8 @@ export function parseJobXML(text) {
   const source = red ? blocks(red, 'Point') : blocks(xml, 'PointRecord');
   for (const b of source) {
     if (/<Deleted>\s*true\s*<\/Deleted>/i.test(b)) continue;
+    // A check shot to a point doesn't replace the point (Trimble Access "Check" class)
+    if (/<Classification>\s*Check\s*<\/Classification>/i.test(b) && points.has(unxml(tag(b, 'Name')))) continue;
     const name = unxml(tag(b, 'Name'));
     const g = grid(b);
     if (!name || !g) continue;

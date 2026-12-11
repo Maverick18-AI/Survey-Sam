@@ -125,6 +125,14 @@ test('JobXML: skips deleted records, decodes entities, values are meters', () =>
   near(ft['1'].n, 5000, 1e-5); near(ft['1'].z, 100, 1e-4); near(ft['3'].n, 5100, 1e-4);
 });
 
+test('JobXML: a Check-class record does not replace the point', () => {
+  const x = `<JOBFile><FieldBook>
+    <PointRecord><Name>5</Name><Classification>Normal</Classification><Grid><North>100</North><East>200</East></Grid></PointRecord>
+    <PointRecord><Name>5</Name><Classification>Check</Classification><Grid><North>100.01</North><East>200.01</East></Grid></PointRecord>
+  </FieldBook></JOBFile>`;
+  assert.deepEqual(parseJobXML(x).points.map((p) => [p.n, p.e]), [[100, 200]]);
+});
+
 test('JobXML: Reductions section wins over field records', () => {
   const x = `<JOBFile><FieldBook><PointRecord><Name>7</Name><Grid><North>1</North><East>2</East></Grid></PointRecord></FieldBook>
     <Reductions><Point><Name>7</Name><Code>FINAL</Code><Grid><North>10</North><East>20</East><Elevation>3</Elevation></Grid></Point></Reductions></JOBFile>`;
