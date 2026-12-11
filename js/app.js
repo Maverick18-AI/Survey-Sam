@@ -13,6 +13,7 @@ import { PAPERS, reportPDF } from './sheet.js';
 import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
 import { renderPipes, pipesIcon } from './pipes-view.js';
+import { renderGrade, gradeIcon, gradePdf } from './grade-view.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
 
 // ---------- state ----------
@@ -136,6 +137,7 @@ function pdfReport(kind, narrow) {
     case 'tie': return cpt2() ? [tieReport(j, cpt2(), o), pdfName('control', cpt2().name)] : null;
     case 'notes': return [notesReport(j, j.notes, o), pdfName('field_notes', date.toISOString().slice(0, 10))];
     case 'pts': return [pointsReport(j, o), pdfName('points', j.quick ? '' : j.name)];
+    case 'grade': return gradePdf(j, ui.grade, o);
     default: return null;
   }
 }
@@ -202,7 +204,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes'];
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'grade'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -221,7 +223,7 @@ function render() {
   const crumbs = [];
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes })[v]();
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, grade: viewGrade })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Buddy` : 'Survey Buddy';
 }
 
@@ -260,6 +262,11 @@ function viewPipes() {
   renderPipes($main, { units: unit(job()), state: (ui.pipes = ui.pipes || {}), save: () => persist() });
 }
 
+// ---------- grade and cut/fill staking (js/grade-view.js) ----------
+function viewGrade() {
+  renderGrade($main, { job: job(), state: (ui.grade = ui.grade || {}), save: () => persist(), toast, copy: copyText });
+}
+
 // ---------- home: tools first ----------
 function viewJob() {
   const j = job();
@@ -293,6 +300,7 @@ function viewJob() {
       ${tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`)}
       ${tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`)}
       ${tool('nav', 'photos', icons.photo, 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`)}
+      ${tool('nav', 'grade', gradeIcon, 'Grade and cut/fill', `${(j.grades || []).length} sheet${(j.grades || []).length === 1 ? '' : 's'} · stakes, offsets, lath marks`)}
       ${tool('nav', 'pipes', pipesIcon, 'Pipe sizes and types', 'RCP, VCP, PVC, corrugated plastic and metal, steel')}
     </div>
 

@@ -10,8 +10,9 @@ import * as notes from '../js/notes.js';
 import * as num from '../js/num.js';
 import * as lsq from '../js/lsq.js';
 import * as stadia from '../js/stadia.js';
+import * as grade from '../js/grade.js';
 
-const mods = { angles, cogo, traverse, lsq, level, sewer, notes, num, stadia };
+const mods = { angles, cogo, traverse, lsq, level, sewer, notes, num, stadia, grade };
 const chunks = [];
 for await (const c of process.stdin) chunks.push(c);
 const cases = JSON.parse(Buffer.concat(chunks).toString());
