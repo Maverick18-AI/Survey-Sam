@@ -9,7 +9,8 @@ import { feetInches } from './sewer.js';
 import { tieGeometry, parseTieDirection } from './notes.js';
 import { fixed, signed } from './num.js';
 import { geoText, GPS_NOTE } from './geo.js';
-import { formatStation, curveOutline } from './curves.js';
+import { formatStation, GRADE_FROM } from './grade.js';
+import { formatStation as curveStation, curveOutline } from './curves.js';
 
 const has = (v) => v != null && String(v).trim() !== '';
 const unit = (j) => (j.units === 'm' ? 'm' : 'ft');
@@ -351,7 +352,7 @@ export function pdfName(kind, name) {
 /** Horizontal curve: the curve parts, a sketch, and the stakeout deflections from the PC. */
 export function curveReport(j, c, { narrow = false, date = new Date(), name = '' } = {}) {
   const u = unit(j), cd = j.coordDecimals ?? 3, sd = j.secDecimals ?? 0;
-  const sta = (v) => formatStation(v, j.units);
+  const sta = (v) => curveStation(v, j.units);
   const dms = (v) => formatDMS(v, sd);
   const blocks = [crewFields(date)];
   const items = [
@@ -407,7 +408,7 @@ export function curveReport(j, c, { narrow = false, date = new Date(), name = ''
 /** Vertical curve: PVC, PVI, PVT, high or low point, and elevations at the station interval. */
 export function verticalCurveReport(j, v, { narrow = false, date = new Date(), name = '' } = {}) {
   const u = unit(j);
-  const sta = (x) => formatStation(x, j.units);
+  const sta = (x) => curveStation(x, j.units);
   const pct = (g) => `${signed(g, 3)}%`;
   const blocks = [crewFields(date)];
   blocks.push({ type: 'kv', items: [

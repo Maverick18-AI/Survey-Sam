@@ -24,6 +24,8 @@ Independent methods used:
   sewer      exact fractions for feet, inches and eighths
   stadia     inclined sight as slope distance K*s*cos(a) + C, then resolved by cos/sin,
              not the app's cos^2 / sin(2a) forms; level sight balance by exact fractions
+  grade      exact fractions: design by proportion along each profile leg, cut/fill
+             as rod minus grade rod, stations rebuilt from whole hundredths
   curves     horizontal: tangent lines intersected and every stake placed on the circle
              about its center at 50 digits, then measured back by inverse (atan2/sqrt);
              vertical: the curve as a quadratic Bezier on PVC-PVI-PVT in exact fractions
@@ -1428,7 +1430,7 @@ def check_rounding():
 # ---------------------------------------------------------------- main
 
 if __name__ == '__main__':
-    for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_stadia, check_curves, check_sewer, check_ties, check_rounding):
+    for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_stadia, check_grade, check_curves, check_sewer, check_ties, check_rounding):
         fn()
     total_fail = 0
     print(f'Survey Buddy independent math check (seed {seed}, {mp.dps}-digit reference)\n')
