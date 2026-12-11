@@ -285,3 +285,14 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
 .hair { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; color: var(--muted, inherit); margin: 0; }
 .entry .hair input { min-width: 0; width: 6.5em; }
 details.tips { border-left: 3px solid var(--accent); padding: 4px 0 4px 10px; }
+
+/* GPS tags */
+.gps-toggle { display: flex; flex-direction: row; align-items: center; gap: 10px; font-weight: 600; min-height: 44px; cursor: pointer; }
+.gps-toggle input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); flex: none; }
+.gps-toggle span { display: inline-flex; align-items: center; gap: 6px; }
+.pin { flex: none; color: var(--accent); vertical-align: -2px; }
+.geo-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; }
+.geo-line .mono { font-family: var(--f-data); white-space: nowrap; }
+.geo-line .warn { color: var(--warn); font-weight: 600; }
+.geo-line a { color: var(--accent-text); font-weight: 600; }
+.tile .geo-pin { float: right; }
