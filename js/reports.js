@@ -9,6 +9,7 @@ import { feetInches } from './sewer.js';
 import { tieGeometry, parseTieDirection } from './notes.js';
 import { fixed, signed } from './num.js';
 import { geoText, GPS_NOTE } from './geo.js';
+import { formatStation, curveOutline } from './curves.js';
 
 const has = (v) => v != null && String(v).trim() !== '';
 const unit = (j) => (j.units === 'm' ? 'm' : 'ft');
