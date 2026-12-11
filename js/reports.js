@@ -240,6 +240,47 @@ export function sewerReport(j, x, { reduced, runs }, { narrow = false, date = ne
   return { title: `Measure downs: ${x.name}`, sub: sub(j, sys, `Units ${u}`), footer: `Sewer ${x.name}`, blocks };
 }
 
+/**
+ * Grade staking sheet: the design, each stake's cut or fill, and the lath marks.
+ * r = computeGradeSheet(g, units)
+ */
+export function gradeReport(j, g, r, { narrow = false, date = new Date() } = {}) {
+  const u = unit(j), d = u === 'm' ? 3 : 2, e = (v) => fx(v, d) ?? '';
+  const sta = (row) => (Number.isFinite(row.staValue) ? formatStation(row.staValue, u) : String(row.sta || ''));
+  const os = (row) => (row.offset?.dist > 0 ? `${fixed(row.offset.dist, 2).replace(/\.?0+$/, '')} ${row.offset.side || ''}`.trim() : '');
+  const des = g.design || {};
+  const s = r.summary;
+  const blocks = [crewFields(date)];
+  blocks.push({ type: 'kv', items: [
+    ['Design', des.mode === 'profile' ? `Profile, ${r.legs.length ? r.legs.length + 1 : 0} points` : has(des.elev) ? `Elev. ${fixed(Number(des.elev), d)}${has(des.grade) && Number(des.grade) !== 0 ? ` at ${des.sta || '?'}, grade ${signed(Number(des.grade), 3)}%` : ', flat'}` : 'Typed per stake'],
+    ['Shots', r.rod ? `Level rod readings, HI ${Number.isFinite(r.hi) ? fixed(r.hi, d) : '—'}` : 'Elevations'],
+    ['Cut / fill from', GRADE_FROM[g.from]?.label || GRADE_FROM.ground.label],
+    ['Stakes', `${s.stakes} (${s.cuts} cut, ${s.fills} fill, ${s.onGrade} on grade)`],
+    ['Largest cut', Number.isFinite(s.maxCut) ? `${fixed(s.maxCut, d)} ${u}` : '—'],
+    ['Largest fill', Number.isFinite(s.maxFill) ? `${fixed(s.maxFill, d)} ${u}` : '—'],
+  ] });
+  if (r.rod && (has(g.bm) || has(g.bs))) blocks.push({ type: 'text', text: `HI = benchmark ${has(g.bm) ? g.bm : '—'} + backsight ${has(g.bs) ? g.bs : '—'}${has(g.hi) ? ` (HI typed as ${g.hi})` : ''}`, gray: 0.35 });
+  if (r.legs.length) {
+    blocks.push({ type: 'table', title: 'Design profile', cols: [{ h: 'From' }, { h: 'Elev.', align: 'r' }, { h: 'To' }, { h: 'Elev.', align: 'r' }, { h: 'Grade', align: 'r' }],
+      rows: r.legs.map((l) => ({ cells: [formatStation(l.from.sta, u), e(l.from.elev), formatStation(l.to.sta, u), e(l.to.elev), Number.isFinite(l.grade) ? `${signed(l.grade, 3)}%` : ''] })) });
+  }
+  const shot = r.rod ? 'Rod' : 'Shot elev.';
+  const rows = r.rows.map((x) => ({ bold: false, cells: narrow
+    ? [sta(x), os(x), e(x.design), r.rod ? e(x.gradeRod) : e(x.shotElev), x.error ? 'see note' : x.cfText]
+    : [sta(x), os(x), String(x.to || ''), e(x.design), e(x.shot), ...(r.rod ? [e(x.shotElev), e(x.gradeRod)] : []), x.error ? 'see note' : x.cfText, String(x.note || '')] }));
+  const notes = r.rows.filter((x) => x.error).map((x) => ({ note: `${sta(x) || `Row ${x.i + 1}`}: ${x.error}` }));
+  for (let k = 0; k < 2; k++) rows.push({ cells: (narrow ? [0, 0, 0, 0, 0] : [0, 0, 0, 0, 0, ...(r.rod ? [0, 0] : []), 0, 0]).map(() => null) });
+  blocks.push({ type: 'table', title: 'Stakes', cols: narrow
+    ? [{ h: 'Station' }, { h: 'O/S' }, { h: 'Design', align: 'r' }, { h: r.rod ? 'Grade rod' : 'Ground', align: 'r' }, { h: 'Cut/fill' }]
+    : [{ h: 'Station' }, { h: 'O/S' }, { h: 'To' }, { h: 'Design', align: 'r' }, { h: shot, align: 'r' }, ...(r.rod ? [{ h: 'Ground', align: 'r' }, { h: 'Grade rod', align: 'r' }] : []), { h: 'Cut/fill' }, { h: 'Note', wrap: true }],
+  rows: [...rows, ...notes] });
+  const marks = r.rows.filter((x) => x.lath.length).map((x) => ({ cells: [x.lath.join('  /  ')] }));
+  if (marks.length) blocks.push({ type: 'table', title: 'Lath marks (top to bottom)', cols: [{ h: 'Write on the lath', wrap: true }], rows: marks });
+  blocks.push({ type: 'text', text: 'C = cut (ground above grade), F = fill (ground below grade). Offset stakes give the cut or fill from the stake to grade at the design point.', gray: 0.35 });
+  blocks.push({ type: 'notes', min: 3, fill: true });
+  return { title: `Grade stakes: ${g.name || 'Grade sheet'}`, sub: sub(j, `Units ${u}`), footer: `Grade ${g.name || ''}`.trim(), blocks };
+}
+
 /** Control point tie sheet with a sketch of the ties. */
 export function tieReport(j, cp, { narrow = false, date = new Date() } = {}) {
   const u = unit(j);
