@@ -8,6 +8,7 @@ import { ORDERS } from './level.js';
 import { feetInches } from './sewer.js';
 import { tieGeometry, parseTieDirection } from './notes.js';
 import { fixed, signed } from './num.js';
+import { geoText, GPS_NOTE } from './geo.js';
 
 const has = (v) => v != null && String(v).trim() !== '';
 const unit = (j) => (j.units === 'm' ? 'm' : 'ft');
@@ -249,6 +250,7 @@ export function tieReport(j, cp, { narrow = false, date = new Date() } = {}) {
     ['Elevation', has(cp.z) ? String(cp.z) : '—'],
   ] });
   if (cp.location) blocks.push({ type: 'text', text: `Location: ${cp.location}` });
+  if (cp.geo) blocks.push({ type: 'text', text: `Lat/long: ${geoText(cp.geo, u)}. Approximate, for finding the point only.` });
   blocks.push({ type: 'plot', height: narrow ? 190 : 240, caption: 'Ties drawn to scale from the point; dashed = approximate direction',
     pts: [{ x: 0, y: 0, label: cp.name, mark: 'big' }, ...g.map((t) => ({ x: t.e, y: t.n, label: String(t.object || 'Object').slice(0, 24), mark: 'square' }))],
     segs: g.map((t) => ({ a: [0, 0], b: [t.e, t.n], dash: t.guessed || t.approx, label: fixed(t.distValue, 2) })) });
@@ -276,8 +278,9 @@ export function notesReport(j, entries, { date = new Date() } = {}) {
       rows = [];
       blocks.push({ type: 'table', title: t.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }), cols: [{ h: 'Time' }, { h: 'Note', wrap: true }], rows });
     }
-    rows.push({ cells: [t.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }), `${e.tag ? `[${e.tag}] ` : ''}${String(e.text || '').trim()}`] });
+    rows.push({ cells: [t.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }), `${e.tag ? `[${e.tag}] ` : ''}${String(e.text || '').trim()}${e.geo ? `\nLocation: ${geoText(e.geo, unit(j))}` : ''}`] });
   }
+  if (sorted.some((e) => e.geo)) blocks.push({ type: 'text', text: GPS_NOTE, gray: 0.4 });
   if (!sorted.length) blocks.push({ type: 'text', text: 'No notes yet.', gray: 0.4 });
   blocks.push({ type: 'notes', min: 4, fill: true });
   return { title: 'Field notes', sub: sub(j, today(date)), footer: 'Field notes', blocks };
