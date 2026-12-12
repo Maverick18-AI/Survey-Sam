@@ -17,6 +17,7 @@ import { renderCurves, curvesIcon, curvePdf } from './curves-view.js';
 import { renderGrade, gradeIcon, gradePdf } from './grade-view.js';
 import { renderImport } from './import-view.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
+import { initBackup, mountBackupPanel } from './backup-view.js';
 import { getFix, cleanFix, parseLatLon, formatLatLon, accuracyText, isRough, mapsUrl, directionsUrl, GPS_NOTE } from './geo.js';
 
 // ---------- state ----------
