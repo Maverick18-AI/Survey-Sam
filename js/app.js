@@ -278,11 +278,6 @@ function viewImport() {
 }
 
 // ---------- curves (js/curves-view.js) ----------
-// ---------- grade and cut/fill staking (js/grade-view.js) ----------
-function viewGrade() {
-  renderGrade($main, { job: job(), state: (ui.grade = ui.grade || {}), save: () => persist(), toast, copy: copyText });
-}
-
 function viewCurves() {
   renderCurves($main, { job: job(), state: (ui.curves = ui.curves || {}), save: () => persist() });
 }
