@@ -13,8 +13,11 @@ import { PAPERS, reportPDF } from './sheet.js';
 import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
 import { renderPipes, pipesIcon } from './pipes-view.js';
+import { renderCurves, curvesIcon, curvePdf } from './curves-view.js';
+import { renderGrade, gradeIcon, gradePdf } from './grade-view.js';
+import { renderImport } from './import-view.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
-import { initBackup, mountBackupPanel } from './backup-view.js';
+import { getFix, cleanFix, parseLatLon, formatLatLon, accuracyText, isRough, mapsUrl, directionsUrl, GPS_NOTE } from './geo.js';
 
 // ---------- state ----------
 const data = store.load();
@@ -137,6 +140,8 @@ function pdfReport(kind, narrow) {
     case 'tie': return cpt2() ? [tieReport(j, cpt2(), o), pdfName('control', cpt2().name)] : null;
     case 'notes': return [notesReport(j, j.notes, o), pdfName('field_notes', date.toISOString().slice(0, 10))];
     case 'pts': return [pointsReport(j, o), pdfName('points', j.quick ? '' : j.name)];
+    case 'curve': return curvePdf(j, ui.curves, o);
+    case 'grade': return gradePdf(j, ui.grade, o);
     default: return null;
   }
 }
@@ -203,7 +208,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes'];
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade', 'import'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -221,8 +226,9 @@ function render() {
   const j = job();
   const crumbs = [];
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
+  if (v === 'import') crumbs.push(`<a href="#points">Points</a>`);
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes })[v]();
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Buddy` : 'Survey Buddy';
 }
 
@@ -255,6 +261,26 @@ function viewPipes() {
   renderPipes($main, { units: unit(job()), state: (ui.pipes = ui.pipes || {}), save: () => persist() });
 }
 
+// ---------- grade and cut/fill staking (js/grade-view.js) ----------
+function viewGrade() {
+  renderGrade($main, { job: job(), state: (ui.grade = ui.grade || {}), save: () => persist(), toast, copy: copyText });
+}
+
+// ---------- data collector import (js/import-view.js) ----------
+function viewImport() {
+  renderImport($main, {
+    job: job(), toast, upsertPoints,
+    newTraverse: store.newTraverse, newLevel: store.newLevel,
+    addTraverse: (t) => { job().traverses.push(t); ui.travId = t.id; persist(true); go('traverse'); },
+    addLevel: (l) => { job().levels.push(l); ui.levId = l.id; persist(true); go('level'); },
+  });
+}
+
+// ---------- curves (js/curves-view.js) ----------
+function viewCurves() {
+  renderCurves($main, { job: job(), state: (ui.curves = ui.curves || {}), save: () => persist() });
+}
+
 // ---------- home: tools first ----------
 function viewJob() {
   const j = job();
@@ -284,10 +310,12 @@ function viewJob() {
       ${tool('new-lev', '', icons.level, 'Level run', 'BS / FS book, elevations, misclosure and adjustment')}
       ${tool('new-sew', '', icons.sewer, 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow')}
       ${tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angles, stadia')}
-      ${tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import or export CSV`)}
+      ${tool('nav', 'curves', curvesIcon, 'Curves', 'Horizontal and vertical curves, stakeout deflections')}
+      ${tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import collector files or CSV`)}
       ${tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`)}
       ${tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`)}
       ${tool('nav', 'photos', icons.photo, 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`)}
+      ${tool('nav', 'grade', gradeIcon, 'Grade and cut/fill', `${(j.grades || []).length} sheet${(j.grades || []).length === 1 ? '' : 's'} · stakes, offsets, lath marks`)}
       ${tool('nav', 'pipes', pipesIcon, 'Pipe sizes and types', 'RCP, VCP, PVC, corrugated plastic and metal, steel')}
     </div>
 
@@ -1011,6 +1039,36 @@ function sewerReportText() {
 const has = (v) => v != null && String(v).trim() !== '';
 
 
+// ---------- GPS tags ----------
+const gpsPin = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" class="pin"><path d="M7 13s4.5-4.6 4.5-7.6a4.5 4.5 0 0 0-9 0C2.5 8.4 7 13 7 13z" fill="currentColor"/><circle cx="7" cy="5.4" r="1.7" fill="var(--surface)"/></svg>';
+const locating = new Set();
+function gpsToggle(label, extra = '') {
+  return `<label class="gps-toggle"><input type="checkbox" id="gps-tag" ${ui.gpsTag ? 'checked' : ''}><span>${gpsPin} ${esc(label)}</span></label>
+    ${ui.gpsTag ? `<p class="hint" style="margin:0">${esc(GPS_NOTE)}${extra ? ' ' + esc(extra) : ''}</p>` : ''}`;
+}
+function mapButtons(g) {
+  return `<a class="btn" href="${esc(mapsUrl(g))}" target="_blank" rel="noopener">Open in Maps</a><a class="btn" href="${esc(directionsUrl(g))}" target="_blank" rel="noopener">Directions</a>`;
+}
+/** A small line under a note or photo: the lat/long, its accuracy and a map link. */
+function geoLine(item) {
+  if (locating.has(item.id)) return '<div class="geo-line small muted">Getting location…</div>';
+  const g = item.geo;
+  if (!g) return '';
+  const u = unit(job());
+  return `<div class="geo-line small">${gpsPin}<span class="mono">${esc(formatLatLon(g, 5))}</span> <span class="${isRough(g) ? 'warn' : 'muted'}">${esc(accuracyText(g, u))}${isRough(g) ? ' rough' : ''}</span> <a href="${esc(mapsUrl(g))}" target="_blank" rel="noopener">Map</a></div>`;
+}
+/** Wait for a fix and put it on each item (notes or photos). Shows progress while waiting. */
+function attachFix(fixPromise, items, what) {
+  items.forEach((it) => locating.add(it.id));
+  const redraw = () => { if (ui.view === 'notes') viewNotes(); else if (ui.view === 'photos') viewPhotos(); };
+  fixPromise.then((g) => {
+    items.forEach((it) => { it.geo = g; });
+    persist(true);
+    if (isRough(g)) toast(`${what} location is rough (${accuracyText(g, unit(job()))})`);
+  }).catch((e) => toast(`${what} saved without a location. ${e.message}`))
+    .finally(() => { items.forEach((it) => locating.delete(it.id)); redraw(); });
+}
+
 // ---------- field notes ----------
 function viewNotes() {
   const j = job();
@@ -1021,7 +1079,7 @@ function viewNotes() {
     const head = d.toDateString() !== day ? (day = d.toDateString(), `<h3 style="margin-top:8px">${d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>`) : '';
     return `${head}<div class="note" data-id="${n.id}">
       <span class="note-time">${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
-      <div class="note-body">${n.tag ? `<span class="tag">${esc(n.tag)}</span> ` : ''}<span class="note-text">${esc(n.text).replace(/\n/g, '<br>')}</span></div>
+      <div class="note-body">${n.tag ? `<span class="tag">${esc(n.tag)}</span> ` : ''}<span class="note-text">${esc(n.text).replace(/\n/g, '<br>')}</span>${geoLine(n)}</div>
       <span class="row" style="gap:4px;flex-wrap:nowrap"><button class="ghost icon-btn" data-act="edit-note" data-id="${n.id}" aria-label="Edit note">✎</button><button class="ghost icon-btn" data-act="del-note" data-id="${n.id}" aria-label="Delete note">✕</button></span>
     </div>`;
   }).join('');
@@ -1032,6 +1090,7 @@ function viewNotes() {
       <div class="row" style="gap:6px">${NOTE_CHIPS.map((c) => `<button type="button" class="chip" data-act="note-chip" data-tag="${c}" aria-pressed="${ui.noteTag === c}">${c}</button>`).join('')}</div>
       <textarea id="note-text" placeholder="What happened? The time is added for you." style="min-height:90px;font-family:var(--f-body);font-size:16px">${esc(ui.noteDraft || '')}</textarea>
       <div class="row between"><span class="small muted">${ui.noteTag ? `Tag: <b>${esc(ui.noteTag)}</b>` : 'Tap a button above to tag the note'}</span><button class="primary" data-act="add-note">Add note</button></div>
+      ${gpsToggle('Tag new notes with my location')}
     </div>
     <div class="stack" style="gap:6px">${items || '<p class="muted">No notes yet. Your first one will show here with the time.</p>'}</div>
     ${j.notes.length ? `<details class="panel no-print"><summary class="small"><b>Notes and report</b></summary>
@@ -1066,6 +1125,10 @@ function viewTies() {
         <label>Location<input id="cp-loc" data-cp="location" value="${esc(cp.location)}" placeholder="e.g. NE corner of curb inlet, 3 ft off edge of pavement"></label>
         <datalist id="pt-list">${j.points.map((p) => `<option value="${esc(p.name)}">${esc(p.desc || '')}</option>`).join('')}</datalist>
         <p class="hint" style="margin:0">Type a saved point number to fill its coordinates.</p>
+        <div class="stack" style="gap:6px">
+          <label>Lat/long <span class="hint">Phone GPS, approximate</span><input id="cp-geo" value="${esc(cp.geo ? formatLatLon(cp.geo) : '')}" placeholder="Use my location, or type 40.7128, -74.0060" autocomplete="off"></label>
+          <div class="row" style="gap:8px"><button data-act="cp-gps">${gpsPin}Use my location</button><span class="small muted" id="cp-geo-acc">${esc(cp.geo ? accuracyText(cp.geo, unit(j)) : '')}</span></div>
+        </div>
       </div>
       <div class="panel stack">
         <div class="row between"><h3>Ties</h3><span class="small muted">Distances in ${unit(j)}</span></div>
@@ -1106,6 +1169,7 @@ function renderTieResults() {
     ${g.some((t) => t.guessed) ? '<p class="hint" style="margin:0">Dashed ties have no direction, so they are placed around the point.</p>' : ''}
     <h3>Tie sheet</h3>
     <pre class="sheet">${esc(tieSheetText(cp, { units: unit(j), dirMode: j.dirMode, jobLine: j.quick ? '' : `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}` }))}</pre>
+    ${cp.geo ? `<div class="row no-print">${mapButtons(cp.geo)}</div>` : ''}
     ${tagged.length ? `<h3>Photos</h3><div class="thumbs">${tagged.map((ph) => `<button class="thumb" data-act="view-photo" data-id="${ph.id}"><img data-thumb="${ph.id}" alt="${esc(ph.caption || 'Photo')}"></button>`).join('')}</div>` : ''}
     <div class="row no-print">
       ${Number.isFinite(num(cp.n)) && Number.isFinite(num(cp.e)) ? '<button class="primary" data-act="tie-save-pt">Save as point</button>' : ''}
@@ -1179,20 +1243,25 @@ function viewPhotos() {
         <label class="btn" style="flex-direction:row;font-size:1rem;color:var(--ink)">Choose photos<input id="ph-pick" type="file" accept="image/*" multiple hidden></label>
         <span class="small muted" id="ph-status"></span>
       </div>
-      <p class="hint" style="margin:0">Photos are made smaller and kept on this device. Back them up with your jobs from the Jobs screen.</p>
+      ${gpsToggle('Tag photos I take with my location', 'Photos you choose from the phone are not tagged, since they may be from somewhere else.')}
+      <p class="hint" style="margin:0">Photos are made smaller and kept on this device. They are not in the job backup file, so save any you need to keep.</p>
     </div>
     ${tags.length ? `<div class="row" style="gap:6px"><button class="chip" data-act="ph-filter" data-tag="" aria-pressed="${!filter}">All</button>${tags.map((t) => `<button class="chip" data-act="ph-filter" data-tag="${esc(t)}" aria-pressed="${filter.toUpperCase() === t.toUpperCase()}">${esc(t)}</button>`).join('')}</div>` : ''}
     ${shown.length ? `<div class="gallery">${shown.map((ph) => `<button class="tile" data-act="view-photo" data-id="${ph.id}">
         <img data-thumb="${ph.id}" alt="${esc(ph.caption || 'Site photo')}">
-        <span class="cap">${ph.tag ? `<b>${esc(ph.tag)}</b> ` : ''}${esc(ph.caption || '')}<br><span class="muted">${new Date(ph.time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></span>
+        <span class="cap">${ph.geo ? `<span class="geo-pin" title="Has location">${gpsPin}</span>` : ''}${ph.tag ? `<b>${esc(ph.tag)}</b> ` : ''}${esc(ph.caption || '')}<br><span class="muted">${new Date(ph.time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></span>
       </button>`).join('')}</div>` : '<p class="muted">No photos yet. Take one or choose some from your phone.</p>'}
   </div>`;
   loadThumbs($main);
 }
 
-async function addPhotos(files) {
+async function addPhotos(files, fromCamera = false) {
   const j = job();
   const status = document.getElementById('ph-status');
+  // Ask for a fix while the photo is being shrunk, so the wait overlaps.
+  const fix = fromCamera && ui.gpsTag ? getFix() : null;
+  fix?.catch(() => {});
+  const added = [];
   let n = 0;
   for (const f of files) {
     try {
@@ -1200,13 +1269,15 @@ async function addPhotos(files) {
       const { blob, thumb, w, h } = await photos.shrink(f);
       const id = store.uid();
       await photos.putPhoto(id, { blob, thumb });
-      j.photos.push({ id, time: new Date(f.lastModified || Date.now()).toISOString(), tag: (ui.photoTag || '').trim(), caption: (ui.photoCap || '').trim(), w, h, name: f.name });
+      const rec = { id, time: new Date(f.lastModified || Date.now()).toISOString(), tag: (ui.photoTag || '').trim(), caption: (ui.photoCap || '').trim(), w, h, name: f.name };
+      j.photos.push(rec); added.push(rec);
       n++;
     } catch (e) { toast(e.message || 'A photo could not be saved'); }
   }
   persist(true);
   viewPhotos();
   if (n) toast(`${n} photo${n === 1 ? '' : 's'} saved`);
+  if (fix && added.length) attachFix(fix, added, 'Photo');
 }
 
 async function showPhoto(id) {
@@ -1225,6 +1296,7 @@ async function showPhoto(id) {
     </div>
     <datalist id="tag-list2">${tagNames(j).map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
     <p class="small muted" style="margin:0">${new Date(ph.time).toLocaleString()} · ${ph.w}×${ph.h}</p>
+    ${ph.geo ? `<div class="stack" style="gap:6px">${geoLine(ph)}<div class="row">${mapButtons(ph.geo)}<button class="ghost" data-nogeo>Remove location</button></div></div>` : ''}
     <div class="row"><button class="primary" data-save>Save changes</button>${url && !inFrame ? '<button data-dl>Save to device</button>' : ''}<span class="spacer"></span><button class="danger" data-del>Delete photo</button></div>
   </div>`;
   document.body.appendChild(wrap);
@@ -1235,6 +1307,7 @@ async function showPhoto(id) {
       ph.tag = wrap.querySelector('#pv-tag').value.trim(); ph.caption = wrap.querySelector('#pv-cap').value.trim();
       persist(true); close(); render(); toast('Saved');
     }
+    if (e.target.closest('[data-nogeo]')) { delete ph.geo; persist(true); close(); render(); toast('Location removed'); return; }
     if (e.target.closest('[data-dl]')) {
       const a = Object.assign(document.createElement('a'), { href: url, download: `${(ph.tag || 'photo').replace(/[^\w-]+/g, '_')}_${ph.time.slice(0, 10)}.jpg` });
       document.body.appendChild(a); a.click(); a.remove();
@@ -1430,11 +1503,9 @@ function viewPoints() {
       </table></div>` : '<p class="muted" style="margin:0">No points yet. Add one above, save them from a traverse, or import a CSV.</p>'}
     </div>
     <div class="panel stack">
-      <h3>Import PNEZD CSV</h3>
-      <p class="small muted" style="margin:0">Point, Northing, Easting, Elevation, Description. One point per line. A point number that already exists is replaced.</p>
-      <textarea id="pts-import" placeholder="101,5000.000,5000.000,100.25,IP FND"></textarea>
-      <div class="row"><button class="primary" data-act="import-pts">Import</button>
-        <label class="btn" style="flex-direction:row;color:var(--ink);font-size:1rem">Choose a file<input id="pts-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden></label></div>
+      <h3>Import points</h3>
+      <p class="small muted" style="margin:0">Bring in a CSV or TXT point file in any column order, or a Carlson .rw5, Trimble JobXML or Leica GSI file, with a preview before anything is added.</p>
+      <div class="row"><button class="primary" data-act="nav" data-view="import">Import a file</button></div>
     </div>
   </div>`;
 }
@@ -1607,8 +1678,8 @@ $main.addEventListener('click', async (e) => {
       break;
     }
     case 'pdf': openPdfDialog(btn.dataset.kind); break;
-    case 'copy-notes': copyText(notesToText(j.notes, j.quick ? 'FIELD NOTES' : `FIELD NOTES - ${j.name}${j.client ? ' (' + j.client + ')' : ''}`), 'Notes copied'); break;
-    case 'notes-file': offerFile(`field_notes_${new Date().toISOString().slice(0, 10)}.txt`, notesToText(j.notes, j.quick ? 'FIELD NOTES' : `FIELD NOTES - ${j.name}`)); break;
+    case 'copy-notes': copyText(notesToText(j.notes, j.quick ? 'FIELD NOTES' : `FIELD NOTES - ${j.name}${j.client ? ' (' + j.client + ')' : ''}`, unit(j)), 'Notes copied'); break;
+    case 'notes-file': offerFile(`field_notes_${new Date().toISOString().slice(0, 10)}.txt`, notesToText(j.notes, j.quick ? 'FIELD NOTES' : `FIELD NOTES - ${j.name}`, unit(j))); break;
     case 'new-tie': {
       const m = j.ties.length ? String(j.ties[j.ties.length - 1].name).match(/^(.*?)(\d+)$/) : null;
       const c = store.newControl(m ? `${m[1]}${+m[2] + 1}` : `CP-${j.ties.length + 1}`);
@@ -1625,6 +1696,20 @@ $main.addEventListener('click', async (e) => {
       const c = cpt2();
       const r = upsertPoints([{ name: c.name, n: num(c.n), e: num(c.e), z: c.z === '' ? '' : num(c.z), desc: `CP ${c.mark}`.toUpperCase() }]);
       toast(r.added ? `Point ${c.name} saved` : `Point ${c.name} updated`); break;
+    }
+    case 'cp-gps': {
+      const c = cpt2();
+      btn.disabled = true; btn.lastChild.textContent = 'Getting location…';
+      getFix().then((g) => {
+        c.geo = g; persist(true);
+        if (cpt2() === c && ui.view === 'ties') {
+          const inp = document.getElementById('cp-geo'); if (inp) { inp.value = formatLatLon(g); inp.removeAttribute('aria-invalid'); }
+          const acc = document.getElementById('cp-geo-acc'); if (acc) acc.textContent = accuracyText(g, unit(j));
+          renderTieResults();
+        }
+        toast(isRough(g) ? `Location saved, but it is rough (${accuracyText(g, unit(j))})` : 'Location saved');
+      }).catch((e) => toast(e.message)).finally(() => { btn.disabled = false; btn.lastChild.textContent = 'Use my location'; });
+      break;
     }
     case 'ph-filter': ui.photoFilter = btn.dataset.tag; persist(); viewPhotos(); break;
     case 'view-photo': showPhoto(btn.dataset.id); break;
@@ -1644,26 +1729,19 @@ $main.addEventListener('click', async (e) => {
     }
     case 'del-pt': j.points.splice(+btn.dataset.i, 1); persist(true); viewPoints(); break;
     case 'pts-csv': offerFile(`${j.name.replace(/[^\w-]+/g, '_')}_points.csv`, pointsToCSV(j.points, j.coordDecimals ?? 3), 'text/csv'); break;
-    case 'import-pts': importPoints(val('pts-import')); break;
   }
 });
 function addNote() {
   const j = job();
   const text = val('note-text');
   if (!text) { toast('Type a note first'); document.getElementById('note-text')?.focus(); return; }
-  j.notes.push({ id: store.uid(), time: new Date().toISOString(), tag: ui.noteTag || '', text });
+  const note = { id: store.uid(), time: new Date().toISOString(), tag: ui.noteTag || '', text };
+  j.notes.push(note);
   ui.noteDraft = ''; ui.noteTag = '';
+  if (ui.gpsTag) attachFix(getFix(), [note], 'Note');
   persist(true); viewNotes(); toast('Note added');
 }
 const val = (id) => (document.getElementById(id)?.value ?? '').trim();
-
-function importPoints(text) {
-  const { points, errors } = parsePNEZD(text);
-  if (!points.length) { toast(errors[0] || 'No points found'); return; }
-  const r = upsertPoints(points);
-  viewPoints();
-  toast(`${r.added} added, ${r.replaced} replaced${errors.length ? `, ${errors.length} lines skipped` : ''}`);
-}
 
 $main.addEventListener('input', (e) => {
   const el = e.target;
@@ -1702,6 +1780,16 @@ $main.addEventListener('input', (e) => {
   if (el.id === 'note-text') { ui.noteDraft = el.value; persist(); return; }
   if (el.id === 'ph-tag') { ui.photoTag = el.value; persist(); return; }
   if (el.id === 'ph-cap') { ui.photoCap = el.value; persist(); return; }
+  if (el.id === 'cp-geo') {
+    const c = cpt2(), t = el.value.trim();
+    const p = parseLatLon(t);
+    el.setAttribute('aria-invalid', !!t && !p);
+    if (!t) delete c.geo;
+    else if (p && !(c.geo && formatLatLon(c.geo) === formatLatLon(p))) c.geo = cleanFix(p, { src: 'typed' });
+    const acc = document.getElementById('cp-geo-acc'); if (acc) acc.textContent = c.geo ? accuracyText(c.geo, unit(j)) : '';
+    persist(); renderTieResults(); return;
+  }
+  if (el.id === 'gps-tag') return;
   if (el.dataset.cp) {
     const c = cpt2();
     c[el.dataset.cp] = el.value;
@@ -1748,8 +1836,18 @@ $main.addEventListener('input', (e) => {
 
 $main.addEventListener('change', (e) => {
   const el = e.target;
-  if (el.id === 'pts-file' && el.files?.[0]) el.files[0].text().then(importPoints);
-  if ((el.id === 'ph-camera' || el.id === 'ph-pick') && el.files?.length) addPhotos([...el.files]);
+  if (el.id === 'restore-file' && el.files?.[0]) {
+    el.files[0].text().then((txt) => {
+      try { const n = store.importJSON(data, txt); persist(true); viewJobs(); toast(`${n} job${n === 1 ? '' : 's'} restored`); }
+      catch (err) { toast(err.message || 'That file could not be read'); }
+    });
+  }
+  if ((el.id === 'ph-camera' || el.id === 'ph-pick') && el.files?.length) addPhotos([...el.files], el.id === 'ph-camera');
+  if (el.id === 'gps-tag') {
+    ui.gpsTag = el.checked; persist(true);
+    // Ask now, so the permission prompt shows up here and not after a note or photo.
+    if (el.checked) getFix().then((g) => toast(`Location is on (${accuracyText(g, unit(job())) || 'accuracy unknown'})`)).catch((e) => { toast(e.message); });
+  }
 });
 
 // Enter moves to the next input in the course table, like a data collector

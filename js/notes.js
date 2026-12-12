@@ -2,6 +2,7 @@
 import { parseDirection, formatDirection, norm360 } from './angles.js';
 import { forward } from './cogo.js';
 import { fixed } from './num.js';
+import { geoText } from './geo.js';
 
 const has = (v) => v != null && String(v).trim() !== '';
 
@@ -9,7 +10,7 @@ const has = (v) => v != null && String(v).trim() !== '';
 export const NOTE_CHIPS = ['Weather', 'Crew', 'Instrument', 'Found', 'Set', 'Benchmark', 'Backsight', 'Issue'];
 
 /** Field notes as plain text, grouped by day, oldest first. */
-export function notesToText(entries, title = 'FIELD NOTES') {
+export function notesToText(entries, title = 'FIELD NOTES', units = 'm') {
   const sorted = [...entries].sort((a, b) => String(a.time).localeCompare(String(b.time)));
   const L = [title];
   let day = '';
@@ -21,6 +22,7 @@ export function notesToText(entries, title = 'FIELD NOTES') {
     const body = String(e.text || '').trim().split('\n');
     L.push(`${t}  ${e.tag ? `[${e.tag}] ` : ''}${body[0]}`);
     body.slice(1).forEach((line) => L.push(`       ${line}`));
+    if (e.geo) L.push(`       Location: ${geoText(e.geo, units)}`);
   }
   return L.join('\n');
 }
@@ -67,6 +69,7 @@ export function tieSheetText(cp, { units = 'ft', dirMode = 'bearing', jobLine = 
   if (has(cp.n) || has(cp.e)) L.push(`N ${cp.n || '-'}   E ${cp.e || '-'}${has(cp.z) ? `   Elev ${cp.z}` : ''}`);
   else if (has(cp.z)) L.push(`Elev ${cp.z}`);
   if (cp.location) L.push(`Location: ${cp.location}`);
+  if (cp.geo) L.push(`Lat/long: ${geoText(cp.geo, units)}`);
   L.push('', 'TIES');
   (cp.ties || []).filter((t) => has(t.object) || has(t.dist)).forEach((t, i) => {
     const { az, approx } = parseTieDirection(t.dir);
