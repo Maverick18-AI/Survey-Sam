@@ -15,7 +15,9 @@ import { traverseReport, levelReport, sewerReport, tieReport, notesReport, point
 import { renderPipes, pipesIcon } from './pipes-view.js';
 import { renderCurves, curvesIcon, curvePdf } from './curves-view.js';
 import { renderGrade, gradeIcon, gradePdf } from './grade-view.js';
+import { renderImport } from './import-view.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
+import { initBackup, mountBackupPanel } from './backup-view.js';
 import { getFix, cleanFix, parseLatLon, formatLatLon, accuracyText, isRough, mapsUrl, directionsUrl, GPS_NOTE } from './geo.js';
 
 // ---------- state ----------
@@ -207,7 +209,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade'];
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade', 'import'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -227,14 +229,14 @@ function render() {
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
   if (v === 'import') crumbs.push(`<a href="#points">Points</a>`);
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade })[v]();
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Buddy` : 'Survey Buddy';
 }
 
 // ---------- jobs ----------
 function viewJobs() {
   const storageNote = store.canPersist() ? '' :
-    `<div class="notice">This browser is not letting the app save. Your work stays only until you close the page, so use Back up all jobs before you leave.</div>`;
+    `<div class="notice">This browser is not letting the app save. Your work stays only until you close the page, so save a backup file below before you leave.</div>`;
   $main.innerHTML = `
   <div class="stack">
     <div class="row between">
@@ -250,20 +252,29 @@ function viewJobs() {
           <span class="small muted">${j.traverses.length} traverse${j.traverses.length === 1 ? '' : 's'} · ${j.points.length} point${j.points.length === 1 ? '' : 's'} · ${unit(j)} · ${j.dirMode === 'azimuth' ? 'azimuths' : 'bearings'}</span>
         </button>`).join('') || '<p class="muted">No jobs yet. Start one with New job.</p>'}
     </div>
-    <div class="panel stack">
-      <h3>Back up and restore</h3>
-      <p class="small muted" style="margin:0">Jobs are saved in this browser on this device. Back them up to keep a copy or move them to another phone or computer. Photos are not in the backup file, so save the ones you need from Site photos.</p>
-      <div class="row">
-        <button data-act="backup">Back up all jobs</button>
-        <label class="btn" style="flex-direction:row;color:var(--ink);font-size:1rem">Restore from a backup file<input id="restore-file" type="file" accept=".json,application/json" hidden></label>
-      </div>
-    </div>
+    <div id="backup-panel"></div>
   </div>`;
+  mountBackupPanel(document.getElementById('backup-panel'));
 }
 
 // ---------- pipe reference (js/pipes-view.js) ----------
 function viewPipes() {
   renderPipes($main, { units: unit(job()), state: (ui.pipes = ui.pipes || {}), save: () => persist() });
+}
+
+// ---------- grade and cut/fill staking (js/grade-view.js) ----------
+function viewGrade() {
+  renderGrade($main, { job: job(), state: (ui.grade = ui.grade || {}), save: () => persist(), toast, copy: copyText });
+}
+
+// ---------- data collector import (js/import-view.js) ----------
+function viewImport() {
+  renderImport($main, {
+    job: job(), toast, upsertPoints,
+    newTraverse: store.newTraverse, newLevel: store.newLevel,
+    addTraverse: (t) => { job().traverses.push(t); ui.travId = t.id; persist(true); go('traverse'); },
+    addLevel: (l) => { job().levels.push(l); ui.levId = l.id; persist(true); go('level'); },
+  });
 }
 
 // ---------- curves (js/curves-view.js) ----------
@@ -306,7 +317,7 @@ function viewJob() {
       ${tool('new-sew', '', icons.sewer, 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow')}
       ${tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angles, stadia')}
       ${tool('nav', 'curves', curvesIcon, 'Curves', 'Horizontal and vertical curves, stakeout deflections')}
-      ${tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import or export CSV`)}
+      ${tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import collector files or CSV`)}
       ${tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`)}
       ${tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`)}
       ${tool('nav', 'photos', icons.photo, 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`)}
@@ -1551,7 +1562,6 @@ $main.addEventListener('click', async (e) => {
       data.jobs.splice(1, 0, nj); ui.jobId = nj.id; persist(true); go('job'); break;
     }
     case 'open-job': ui.jobId = btn.dataset.id; go('job'); break;
-    case 'backup': offerFile(`survey-buddy-backup-${new Date().toISOString().slice(0, 10)}.json`, store.exportJSON({ jobs: data.jobs }), 'application/json'); break;
     case 'nav': if (btn.dataset.tagto != null) ui.photoTag = btn.dataset.tagto; go(btn.dataset.view); break;
     case 'new-trav': {
       const nt = store.newTraverse(`Traverse ${j.traverses.length + 1}`);
@@ -1838,7 +1848,6 @@ $main.addEventListener('change', (e) => {
       catch (err) { toast(err.message || 'That file could not be read'); }
     });
   }
-  if (el.id === 'pts-file' && el.files?.[0]) el.files[0].text().then(importPoints);
   if ((el.id === 'ph-camera' || el.id === 'ph-pick') && el.files?.length) addPhotos([...el.files], el.id === 'ph-camera');
   if (el.id === 'gps-tag') {
     ui.gpsTag = el.checked; persist(true);
@@ -1858,4 +1867,5 @@ $main.addEventListener('keydown', (e) => {
   else document.querySelector('[data-act="add-row"], [data-act="add-lrow"]')?.click();
 });
 
+initBackup({ data, save: () => persist(true), toast, offerFile });
 render();
