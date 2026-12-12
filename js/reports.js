@@ -247,7 +247,7 @@ export function sewerReport(j, x, { reduced, runs }, { narrow = false, date = ne
  */
 export function gradeReport(j, g, r, { narrow = false, date = new Date() } = {}) {
   const u = unit(j), d = u === 'm' ? 3 : 2, e = (v) => fx(v, d) ?? '';
-  const sta = (row) => (Number.isFinite(row.staValue) ? formatStation(row.staValue, u) : String(row.sta || ''));
+  const sta = (row) => (Number.isFinite(row.staValue) ? gradeStation(row.staValue, u) : String(row.sta || ''));
   const os = (row) => (row.offset?.dist > 0 ? `${fixed(row.offset.dist, 2).replace(/\.?0+$/, '')} ${row.offset.side || ''}`.trim() : '');
   const des = g.design || {};
   const s = r.summary;
@@ -263,7 +263,7 @@ export function gradeReport(j, g, r, { narrow = false, date = new Date() } = {})
   if (r.rod && (has(g.bm) || has(g.bs))) blocks.push({ type: 'text', text: `HI = benchmark ${has(g.bm) ? g.bm : '—'} + backsight ${has(g.bs) ? g.bs : '—'}${has(g.hi) ? ` (HI typed as ${g.hi})` : ''}`, gray: 0.35 });
   if (r.legs.length) {
     blocks.push({ type: 'table', title: 'Design profile', cols: [{ h: 'From' }, { h: 'Elev.', align: 'r' }, { h: 'To' }, { h: 'Elev.', align: 'r' }, { h: 'Grade', align: 'r' }],
-      rows: r.legs.map((l) => ({ cells: [formatStation(l.from.sta, u), e(l.from.elev), formatStation(l.to.sta, u), e(l.to.elev), Number.isFinite(l.grade) ? `${signed(l.grade, 3)}%` : ''] })) });
+      rows: r.legs.map((l) => ({ cells: [gradeStation(l.from.sta, u), e(l.from.elev), gradeStation(l.to.sta, u), e(l.to.elev), Number.isFinite(l.grade) ? `${signed(l.grade, 3)}%` : ''] })) });
   }
   const shot = r.rod ? 'Rod' : 'Shot elev.';
   const rows = r.rows.map((x) => ({ bold: false, cells: narrow
