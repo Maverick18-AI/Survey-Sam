@@ -235,7 +235,7 @@ function render() {
 // ---------- jobs ----------
 function viewJobs() {
   const storageNote = store.canPersist() ? '' :
-    `<div class="notice">This browser is not letting the app save. Your work stays only until you close the page, so use Back up all jobs before you leave.</div>`;
+    `<div class="notice">This browser is not letting the app save. Your work stays only until you close the page, so save a backup file below before you leave.</div>`;
   $main.innerHTML = `
   <div class="stack">
     <div class="row between">
@@ -251,15 +251,9 @@ function viewJobs() {
           <span class="small muted">${j.traverses.length} traverse${j.traverses.length === 1 ? '' : 's'} · ${j.points.length} point${j.points.length === 1 ? '' : 's'} · ${unit(j)} · ${j.dirMode === 'azimuth' ? 'azimuths' : 'bearings'}</span>
         </button>`).join('') || '<p class="muted">No jobs yet. Start one with New job.</p>'}
     </div>
-    <div class="panel stack">
-      <h3>Back up and restore</h3>
-      <p class="small muted" style="margin:0">Jobs are saved in this browser on this device. Back them up to keep a copy or move them to another phone or computer. Photos are not in the backup file, so save the ones you need from Site photos.</p>
-      <div class="row">
-        <button data-act="backup">Back up all jobs</button>
-        <label class="btn" style="flex-direction:row;color:var(--ink);font-size:1rem">Restore from a backup file<input id="restore-file" type="file" accept=".json,application/json" hidden></label>
-      </div>
-    </div>
+    <div id="backup-panel"></div>
   </div>`;
+  mountBackupPanel(document.getElementById('backup-panel'));
 }
 
 // ---------- pipe reference (js/pipes-view.js) ----------
@@ -1562,7 +1556,6 @@ $main.addEventListener('click', async (e) => {
       data.jobs.splice(1, 0, nj); ui.jobId = nj.id; persist(true); go('job'); break;
     }
     case 'open-job': ui.jobId = btn.dataset.id; go('job'); break;
-    case 'backup': offerFile(`survey-buddy-backup-${new Date().toISOString().slice(0, 10)}.json`, store.exportJSON({ jobs: data.jobs }), 'application/json'); break;
     case 'nav': if (btn.dataset.tagto != null) ui.photoTag = btn.dataset.tagto; go(btn.dataset.view); break;
     case 'new-trav': {
       const nt = store.newTraverse(`Traverse ${j.traverses.length + 1}`);
@@ -1868,4 +1861,5 @@ $main.addEventListener('keydown', (e) => {
   else document.querySelector('[data-act="add-row"], [data-act="add-lrow"]')?.click();
 });
 
+initBackup({ data, save: () => persist(true), toast, offerFile });
 render();

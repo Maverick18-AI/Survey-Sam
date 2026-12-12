@@ -23,10 +23,15 @@ export function load() {
   return memory;
 }
 
+const saveListeners = [];
+/** Run `fn(data)` after every save (cloud backup uses this to notice changes). */
+export const onSave = (fn) => { saveListeners.push(fn); };
+
 export function save(data) {
   memory = data;
   try { localStorage.setItem(KEY, JSON.stringify(data)); storageWorks = true; }
   catch { storageWorks = false; }
+  for (const fn of saveListeners) { try { fn(data); } catch { /* a listener must never break saving */ } }
   return storageWorks;
 }
 
