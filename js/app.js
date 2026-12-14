@@ -323,6 +323,10 @@ function viewJob() {
     tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`),
     tool('nav', 'photos', icons.photo, 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`),
     tool('nav', 'grade', gradeIcon, 'Grade and cut/fill', `${(j.grades || []).length} sheet${(j.grades || []).length === 1 ? '' : 's'} · stakes, offsets, lath marks`),
+  ];
+  // Reference sheets sit in their own section under the tools. They aren't in the tile order,
+  // so a saved order that still lists 'pipes' simply drops it (orderTiles ignores unknown keys).
+  const refs = [
     tool('nav', 'pipes', pipesIcon, 'Pipe sizes and types', 'RCP, VCP, PVC, corrugated plastic and metal, steel'),
   ];
   const defaults = homeTiles = tools.map((t) => t.key);
@@ -343,7 +347,13 @@ function viewJob() {
     <div class="tools${editTiles ? ' editing' : ''}" id="tools">
       ${order.map((k) => (editTiles ? byKey[k].edit : byKey[k].html)).join('\n      ')}
     </div>
-    ${editTiles ? '<div class="row" style="justify-content:flex-end"><button class="primary" data-act="tiles-done">Done</button></div>' : ''}
+    ${editTiles ? '<div class="row" style="justify-content:flex-end"><button class="primary" data-act="tiles-done">Done</button></div>' : `
+    <section class="stack" aria-labelledby="ref-h">
+      <h2 id="ref-h" style="text-transform:uppercase;letter-spacing:.02em">Reference</h2>
+      <div class="tools">
+        ${refs.map((r) => r.html).join('\n        ')}
+      </div>
+    </section>`}
 
 
     <div class="panel row" style="gap:20px">
