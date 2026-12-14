@@ -95,10 +95,10 @@ export function newLevel(name = 'Level run 1') {
 }
 
 export const newPipe = () => ({ dir: '', size: '', material: '', md: '', to: '', length: '', notes: '' });
-export const newStructure = (name = 'MH-1') => ({ id: uid(), name, type: 'MH', rim: '', sump: '', notes: '', pipes: [newPipe(), newPipe()] });
+export const newStructure = (name = 'MH-1') => ({ id: uid(), name, type: 'SMH', rim: '', sump: '', notes: '', pipes: [newPipe(), newPipe()] });
 
 export function newSewer(name = 'Sewer sheet 1') {
-  return { id: uid(), name, system: 'sanitary', structures: [newStructure('MH-1')] };
+  return { id: uid(), name, structures: [newStructure('MH-1')] };
 }
 
 export const newTie = () => ({ object: '', dist: '', dir: '' });
@@ -138,12 +138,12 @@ export function exampleJob() {
   job.levels.push(l);
   const sw = newSewer('Main St sanitary');
   sw.structures = [
-    { ...newStructure('MH-7'), rim: '104.239', sump: '7.10', notes: 'Bench OK',
+    { ...newStructure('MH-7'), type: 'SAN', rim: '104.239', sump: '7.10', notes: 'Bench OK',
       pipes: [
         { dir: 'N', size: '8', material: 'PVC', md: '6.42', to: 'MH-8', length: '', notes: 'Out' },
         { dir: 'S', size: '8', material: 'PVC', md: '6.31', to: 'MH-6', length: '', notes: 'In' },
       ] },
-    { ...newStructure('MH-8'), rim: '103.544', sump: '', notes: '',
+    { ...newStructure('MH-8'), type: 'SAN', rim: '103.544', sump: '', notes: '',
       pipes: [
         { dir: 'S', size: '8', material: 'PVC', md: '6.83', to: 'MH-7', length: '214.6', notes: 'In' },
         { dir: 'E', size: '6', material: 'PVC', md: `6'2"`, to: '', length: '', notes: 'Service' },

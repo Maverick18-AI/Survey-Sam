@@ -5,7 +5,7 @@
 // into two narrower ones there instead of shrinking the type.
 import { formatDMS, formatDirection, formatSeconds } from './angles.js';
 import { ORDERS } from './level.js';
-import { feetInches } from './sewer.js';
+import { feetInches, structureLabel, sheetSystem } from './sewer.js';
 import { tieGeometry, parseTieDirection } from './notes.js';
 import { fixed, signed } from './num.js';
 import { geoText, GPS_NOTE } from './geo.js';
@@ -192,7 +192,6 @@ function levelStadiaBlocks(l, r, u) {
   return out;
 }
 
-const STYPE = { MH: 'Manhole', CB: 'Catch basin', IN: 'Inlet', BH: 'Beehive', EW: 'Outfall / end section', OT: 'Other' };
 
 /**
  * Sewer measure down sheet: one block per structure, then the pipe runs.
@@ -202,14 +201,14 @@ export function sewerReport(j, x, { reduced, runs }, { narrow = false, date = ne
   const u = unit(j), d = j.units === 'm' ? 3 : 2;
   const md = (v) => (Number.isFinite(v) ? (j.units === 'ft' ? `${fixed(v, 2)} (${feetInches(v)})` : fixed(v, 3)) : null);
   const el = (v) => (Number.isFinite(v) ? fixed(v, d) : null);
-  const sys = { sanitary: 'Sanitary', storm: 'Storm', combined: 'Combined' }[x.system] || x.system || '';
+  const sys = sheetSystem(x);
   const blocks = [crewFields(date)];
   blocks.push({ type: 'text', text: `Measure downs are from rim to invert in ${u}. Blank lines are left to fill in.`, gray: 0.35 });
   reduced.forEach((r, si) => {
     const st = x.structures[si] || {};
     const pipes = r.pipes.filter((p) => has(p.md) || has(p.size) || has(p.material) || has(p.to) || has(p.dir));
     const g = [
-      { type: 'heading', text: `${r.name || 'Structure'}  ${STYPE[st.type] || st.type || ''}`.trim() },
+      { type: 'heading', text: `${r.name || 'Structure'}  ${structureLabel(st.type)}`.trim() },
       { type: 'fields', items: [
         ['Rim elev.', Number.isFinite(r.rim) ? `${fixed(r.rim, d)}${r.rimSource === 'point' ? ' (from point)' : ''}` : ''],
         ['MD to invert', md(r.sumpMd) ?? ''],
