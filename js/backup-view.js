@@ -213,7 +213,7 @@ async function saveFile() {
     const { text, photos, missing } = await makeBundle(ctx.data.jobs, photoStore.getPhoto, (i, n) => { busy = `Packing photo ${i} of ${n}…`; refresh(); });
     busy = '';
     refresh();
-    ctx.offerFile(`survey-buddy-backup-${new Date().toLocaleDateString('en-CA')}.json`, text, 'application/json');
+    ctx.offerFile(`survey-sam-backup-${new Date().toLocaleDateString('en-CA')}.json`, text, 'application/json');
     if (missing) ctx.toast(`${missing} photo${missing === 1 ? ' was' : 's were'} not on this device, so ${missing === 1 ? 'it is' : 'they are'} not in the file`);
     else if (photos) ctx.toast(`Saved with ${photos} photo${photos === 1 ? '' : 's'}`);
   } catch (e) {
@@ -226,9 +226,9 @@ async function saveFile() {
 // ---------- the panel ----------
 const SETUP_STEPS = `
   <ol class="small" style="margin:0;padding-left:20px;display:grid;gap:4px">
-    <li>On a computer, open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console</a> signed in to the Google account you want backups in, and make a project named <b>Survey Buddy</b>.</li>
+    <li>On a computer, open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console</a> signed in to the Google account you want backups in, and make a project named <b>Survey Sam</b>.</li>
     <li>Open <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a> and press <b>Enable</b>.</li>
-    <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>, press <b>Get started</b>, name the app Survey Buddy, pick your email, choose <b>External</b>, and finish.</li>
+    <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>, press <b>Get started</b>, name the app Survey Sam, pick your email, choose <b>External</b>, and finish.</li>
     <li>Under <b>Audience</b>, add your own Gmail address as a test user.</li>
     <li>Under <b>Clients</b>, press <b>Create client</b>, pick <b>Web application</b>, and under Authorized JavaScript origins add <code>${esc(ORIGIN || 'https://maverick18-ai.github.io')}</code>. Leave redirect URIs empty and press Create.</li>
     <li>Copy the <b>Client ID</b> (it ends in .apps.googleusercontent.com) and paste it below.</li>

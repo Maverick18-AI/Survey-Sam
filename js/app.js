@@ -230,7 +230,7 @@ function render() {
   if (v === 'import') crumbs.push(`<a href="#points">Points</a>`);
   $crumbs.innerHTML = crumbs.join('');
   ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport })[v]();
-  document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Buddy` : 'Survey Buddy';
+  document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Sam` : 'Survey Sam';
 }
 
 // ---------- jobs ----------

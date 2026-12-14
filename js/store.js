@@ -174,7 +174,7 @@ export function exampleJob() {
 }
 
 export function exportJSON(data) {
-  return JSON.stringify({ app: 'Survey Buddy', exported: new Date().toISOString(), ...data }, null, 2);
+  return JSON.stringify({ app: 'Survey Sam', exported: new Date().toISOString(), ...data }, null, 2);
 }
 
 /** Merge jobs from a backup file. Jobs with the same id are replaced. */

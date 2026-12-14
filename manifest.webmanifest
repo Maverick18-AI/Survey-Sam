@@ -1,6 +1,6 @@
 {
-  "name": "Survey Buddy",
-  "short_name": "Survey Buddy",
+  "name": "Survey Sam",
+  "short_name": "Survey Sam",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#eef2f0",

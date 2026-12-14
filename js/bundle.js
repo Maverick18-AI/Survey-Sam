@@ -36,14 +36,14 @@ export async function makeBundle(jobs, readPhoto, onProgress) {
     if (!rec?.blob) { missing++; continue; }
     photoData[ids[i]] = { type: rec.blob.type || 'image/jpeg', full: await toB64(rec.blob), thumb: rec.thumb ? await toB64(rec.thumb) : '' };
   }
-  const text = JSON.stringify({ app: 'Survey Buddy', exported: new Date().toISOString(), version: 1, jobs, photoData });
+  const text = JSON.stringify({ app: 'Survey Sam', exported: new Date().toISOString(), version: 1, jobs, photoData });
   return { text, photos: Object.keys(photoData).length, missing };
 }
 
 /** Read a backup file (bundle or older jobs-only file). Returns { jobs, photos: [[id, { blob, thumb }]] }. */
 export function readBundle(text) {
   let parsed;
-  try { parsed = JSON.parse(text); } catch { throw new Error('That file is not a Survey Buddy backup.'); }
+  try { parsed = JSON.parse(text); } catch { throw new Error('That file is not a Survey Sam backup.'); }
   const jobs = Array.isArray(parsed) ? parsed : parsed?.jobs;
   if (!Array.isArray(jobs)) throw new Error('That file has no jobs in it.');
   const photos = [];

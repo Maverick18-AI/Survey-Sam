@@ -54,7 +54,7 @@ function showUpdate() {
   if (document.querySelector('.sb-update')) return;
   const bar = el('div', 'sb-update');
   bar.setAttribute('role', 'status');
-  bar.append(el('span', '', 'A new version of Survey Buddy is ready.'));
+  bar.append(el('span', '', 'A new version of Survey Sam is ready.'));
   const btn = el('button', 'primary', 'Reload');
   btn.type = 'button';
   btn.addEventListener('click', () => location.reload());

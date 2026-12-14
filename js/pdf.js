@@ -123,7 +123,7 @@ export function buildPDF(pages, opts = {}) {
   if (opts.duplex) prefs.push('/Duplex /DuplexFlipLongEdge');
   if (opts.exactSize) prefs.push('/PickTrayByPDFSize true');
   objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R /ViewerPreferences << ${prefs.join(' ')} >> >>`;
-  const info = add(`<< /Title ${pdfString(opts.title || 'Survey Buddy')} /Producer (Survey Buddy) /CreationDate (D:${pdfDate(opts.date || new Date())}) >>`);
+  const info = add(`<< /Title ${pdfString(opts.title || 'Survey Sam')} /Producer (Survey Sam) /CreationDate (D:${pdfDate(opts.date || new Date())}) >>`);
 
   let out = '%PDF-1.7\n%\xE2\xE3\xCF\xD3\n';
   const offsets = [];

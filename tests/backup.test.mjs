@@ -30,7 +30,7 @@ test('older jobs-only backups still restore', () => {
   const r = readBundle(old);
   assert.equal(r.jobs.length, 1);
   assert.equal(r.photos.length, 0);
-  assert.throws(() => readBundle('not json'), /not a Survey Buddy backup/);
+  assert.throws(() => readBundle('not json'), /not a Survey Sam backup/);
   assert.throws(() => readBundle('{"x":1}'), /no jobs/);
 });
 
