@@ -76,9 +76,12 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   border-bottom: 4px solid var(--accent); /* a strip of flagging tape */
 }
 .top .wrap { display: flex; align-items: center; gap: 12px; min-height: 56px; padding-block: 6px; }
-.brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; flex: none; font-family: var(--f-display); font-weight: 700; font-size: 1.35rem; letter-spacing: .01em; color: var(--band-ink); text-decoration: none; }
-.brand svg circle { fill: var(--band-accent); }
-.brand svg { flex: none; }
+/* The approved logo, used as supplied (img/, made from brand/ by resizing only).
+   Height is fixed and width follows the 1991:625 artwork, so it never stretches
+   and the bar doesn't shift while it loads. */
+.brand { display: flex; align-items: center; flex: none; align-self: stretch; border-radius: 6px; text-decoration: none; }
+.brand img { display: block; height: 42px; width: auto; aspect-ratio: 1991 / 625; }
+@media (max-width: 339px) { .brand img { aspect-ratio: 1; height: 40px; } }
 .crumbs { display: flex; gap: 6px; align-items: center; min-width: 0; color: var(--muted); font-size: .95rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .crumbs { color: var(--band-muted); }
 .crumbs a { color: var(--band-ink); font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .22); }
@@ -265,6 +268,10 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
 
 /* Home band: the one bold moment. A dark band that runs on from the header,
    with topographic contours behind the page title and the job's working settings. */
+/* Splash while the app's modules load; app.js replaces it on first render. */
+.splash { display: grid; justify-items: center; gap: 14px; padding-top: 6vh; }
+.splash img { display: block; width: min(720px, 100%); height: auto; aspect-ratio: 3 / 1; border-radius: var(--r); }
+
 .home-band { position: relative; isolation: isolate; overflow: hidden; background: var(--band); color: var(--band-ink);
   border-radius: 0 0 var(--r) var(--r); margin-top: -20px; padding: 22px 20px 20px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 16px; }
 .home-band::before { content: ""; position: absolute; inset: 0; z-index: -1; background: url(contours.svg) center / cover no-repeat; opacity: .13; }
