@@ -6,7 +6,7 @@
 // you always get the newest version; without signal you get the last one that
 // loaded. There is no "stuck on an old copy" state to escape from.
 //
-// When you add a file under js/ or css/, add it to ASSETS below.
+// When you add a file under js/, css/ or img/, add it to ASSETS below.
 // tests/offline.test.mjs fails if one is missing or listed but not on disk.
 // A file left off the list still gets cached the first time it loads online,
 // but listing it means a fresh install works offline straight away.
@@ -18,7 +18,15 @@ const ASSETS = [
   './',
   'index.html',
   'manifest.webmanifest',
-  'icon.svg',
+  'favicon.ico',
+  'img/apple-touch-icon.png',
+  'img/banner-1440.jpg',
+  'img/banner-720.jpg',
+  'img/icon-192.png',
+  'img/icon-512.png',
+  'img/icon-96.png',
+  'img/icon-maskable-512.png',
+  'img/logo-480.png',
   'css/app.css',
   'css/contours.svg',
   'js/angles.js',

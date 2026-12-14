@@ -1,6 +1,6 @@
 // Keeps the service worker's precache list in step with the files on disk, so
 // a fresh install works with no signal. If this fails after you add, rename or
-// delete a file under js/ or css/, update ASSETS in sw.js.
+// delete a file under js/, css/ or img/, update ASSETS in sw.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -14,13 +14,13 @@ const onDisk = (dir) => readdirSync(new URL(`${dir}/`, root))
   .filter((f) => !f.startsWith('.'))
   .map((f) => `${dir}/${f}`);
 
-test('every file under js/ and css/ is precached', () => {
-  const missing = [...onDisk('js'), ...onDisk('css')].filter((f) => !assets.includes(f));
+test('every file under js/, css/ and img/ is precached', () => {
+  const missing = [...onDisk('js'), ...onDisk('css'), ...onDisk('img')].filter((f) => !assets.includes(f));
   assert.deepEqual(missing, [], `Add these to ASSETS in sw.js: ${missing.join(', ')}`);
 });
 
 test('the app shell is precached', () => {
-  for (const f of ['./', 'index.html', 'manifest.webmanifest', 'icon.svg']) {
+  for (const f of ['./', 'index.html', 'manifest.webmanifest', 'favicon.ico']) {
     assert.ok(assets.includes(f), `${f} missing from ASSETS in sw.js`);
   }
 });

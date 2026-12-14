@@ -118,7 +118,6 @@ function seg(name, value, options) {
 }
 
 const icons = {
-  logo: `<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 L27 27 H5 Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><circle cx="16" cy="18" r="3.2" fill="var(--accent)"/><path d="M16 3v12" stroke="currentColor" stroke-width="2"/></svg>`,
   trav: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M4 22 L9 6 L22 5 L25 19 Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="4" cy="22" r="2.5" fill="currentColor"/><circle cx="9" cy="6" r="2.5" fill="currentColor"/><circle cx="22" cy="5" r="2.5" fill="currentColor"/><circle cx="25" cy="19" r="2.5" fill="currentColor"/></svg>`,
   cogo: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M5 23 L23 5" stroke="currentColor" stroke-width="2"/><path d="M5 23 H23" stroke="currentColor" stroke-width="2"/><path d="M13 23 A8 8 0 0 0 10.7 17.3" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
   pts: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3v22M3 14h22" stroke="currentColor" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
@@ -130,7 +129,6 @@ const icons = {
   grip: `<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><g fill="currentColor"><circle cx="7" cy="5" r="1.6"/><circle cx="13" cy="5" r="1.6"/><circle cx="7" cy="10" r="1.6"/><circle cx="13" cy="10" r="1.6"/><circle cx="7" cy="15" r="1.6"/><circle cx="13" cy="15" r="1.6"/></g></svg>`,
   soon: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="5" y="4" width="18" height="21" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 10h10M9 15h10M9 20h6" stroke="currentColor" stroke-width="2"/></svg>`,
 };
-document.getElementById('logo').innerHTML = icons.logo;
 
 // ---------- PDF export ----------
 /** Describe the current tool's results as a printable report, or null if there is nothing to print. */

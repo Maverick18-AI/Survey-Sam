@@ -1,5 +1,7 @@
 # Survey Sam
 
+![Survey Sam. Surveying. Simplified.](img/banner-1440.jpg)
+
 A web app for survey field work that runs on a phone or PC. There's no build step: open `index.html` from any static host, such as GitHub Pages.
 
 ## What works now
@@ -24,6 +26,16 @@ A web app for survey field work that runs on a phone or PC. There's no build ste
 Angles can be typed as `45.3015` (DDD.MMSS), `45 30 15` or `45°30'15"`, and bearings as `N45.3015E`.
 
 - **Works offline.** After the first visit, the app opens with no signal (an *Offline* tag shows in the header). `sw.js` is a service worker that asks the network first and falls back to the copy saved on the device, so with signal you always get the newest version and never need a hard refresh. If a new version is deployed while the app is open, a bar offers to reload. When you add a file under `js/` or `css/`, add it to `ASSETS` in `sw.js`; `tests/offline.test.mjs` fails until you do.
+
+## Brand assets
+The approved logo files are in `brand/` exactly as supplied, and they are the authority for the brand: don't redraw, recolor or crop them. The app serves smaller copies from `img/`, made from them by resizing only:
+- `img/logo-480.png`: the transparent logo in the header (from `surveysam-logo-transparent.png`).
+- `img/icon-96.png`: the compass icon that replaces it on screens narrower than 340 px.
+- `img/banner-720.jpg`, `img/banner-1440.jpg`: the green topographic logo on the loading screen and in this README.
+- `img/icon-192.png`, `img/icon-512.png`: PWA icons. `img/icon-maskable-512.png` and `img/apple-touch-icon.png` are the same icon centered on the header green (`#10231c`), so Android and iOS have a background to crop.
+- `favicon.ico`: the supplied favicon.
+
+Add any new file under `img/` to `ASSETS` in `sw.js`.
 
 ## Tests
 ```
