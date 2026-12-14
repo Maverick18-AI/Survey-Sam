@@ -153,7 +153,7 @@ export function layout(doc, paperKey = 'letter', { evenPages = false, date = new
     ops.push({ t: 'line', x1: left, y1: ruleY, x2: left + contentW, y2: ruleY, w: 1.1 });
     // Footer
     const fy = fy0 + FH - P.bottom + P.font * 0.2;
-    const foot = `${doc.footer || 'Survey Buddy'} · printed ${dateText}`;
+    const foot = `${doc.footer || 'Survey Sam'} · printed ${dateText}`;
     ops.push({ t: 'text', x: front ? left : left + contentW, y: fy, s: clip(foot, contentW, P.font - 1.5), size: P.font - 1.5, gray: 0.5, align: front ? 'left' : 'right' });
     y = ruleY + lineH * 0.9;
     yMax = fy0 + FH - P.bottom - P.font * 1.4;

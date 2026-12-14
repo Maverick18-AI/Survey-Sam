@@ -1,4 +1,4 @@
-// Survey Buddy service worker: makes the app open with no signal.
+// Survey Sam service worker: makes the app open with no signal.
 //
 // Updates: every request for the app's own files goes to the network first
 // (with `cache: 'no-cache'`, so the browser revalidates instead of reusing its

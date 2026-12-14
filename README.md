@@ -1,4 +1,4 @@
-# Survey Buddy
+# Survey Sam
 
 A web app for survey field work that runs on a phone or PC. There's no build step: open `index.html` from any static host, such as GitHub Pages.
 

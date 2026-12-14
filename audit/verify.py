@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Independent check of every calculation in Survey Buddy.
+Independent check of every calculation in Survey Sam.
 
 This script does NOT reuse the app's code or formulas. It works each answer out
 again in Python with 50-digit arithmetic (mpmath) or exact fractions, often by
@@ -1433,7 +1433,7 @@ if __name__ == '__main__':
     for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_stadia, check_grade, check_curves, check_sewer, check_ties, check_rounding):
         fn()
     total_fail = 0
-    print(f'Survey Buddy independent math check (seed {seed}, {mp.dps}-digit reference)\n')
+    print(f'Survey Sam independent math check (seed {seed}, {mp.dps}-digit reference)\n')
     for section, (p, f, msgs) in results.items():
         print(f'{"PASS" if not f else "FAIL"}  {section}: {p} checks passed, {f} failed')
         for m in msgs:
