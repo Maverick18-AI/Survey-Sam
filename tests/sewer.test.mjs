@@ -60,3 +60,28 @@ test('flow runs uphill-entered pipes the right way and uses point distances', ()
   assert.equal(runs[0].from, 'B'); assert.equal(runs[0].to, 'A');
   close(runs[0].slope, 2 / 400);
 });
+
+test('structure types put storm first and set the sheet system', async () => {
+  const { STRUCTURE_TYPES, structureSystem, structureLabel, sheetSystem, migrateSewer } = await import('../js/sewer.js');
+  assert.equal(STRUCTURE_TYPES[0].system, 'storm');
+  const firstNonStorm = STRUCTURE_TYPES.findIndex((t) => t.system !== 'storm');
+  assert.ok(STRUCTURE_TYPES.slice(firstNonStorm).every((t) => t.system !== 'storm'), 'all storm types come first');
+  assert.equal(structureSystem('DMH'), 'storm');
+  assert.equal(structureSystem('SAN'), 'sanitary');
+  assert.equal(structureLabel('SMH'), 'Storm manhole');
+  assert.equal(sheetSystem({ structures: [{ type: 'SMH' }, { type: 'CB' }] }), 'Storm');
+  assert.equal(sheetSystem({ structures: [{ type: 'SAN' }, { type: 'SMH' }] }), 'Storm and sanitary');
+  assert.equal(sheetSystem({ structures: [{ type: 'OT' }] }), '');
+});
+
+test('old sheets with a sheet-wide system still load', async () => {
+  const { migrateSewer } = await import('../js/sewer.js');
+  const storm = migrateSewer({ system: 'storm', structures: [{ type: 'MH' }, { type: 'CB' }] });
+  assert.deepEqual(storm.structures.map((s) => s.type), ['SMH', 'CB']);
+  assert.ok(!('system' in storm));
+  assert.equal(migrateSewer({ system: 'sanitary', structures: [{ type: 'MH' }] }).structures[0].type, 'SAN');
+  assert.equal(migrateSewer({ system: 'combined', structures: [{ type: 'MH' }] }).structures[0].type, 'CMH');
+  assert.equal(migrateSewer({ structures: [{ type: 'MH' }] }).structures[0].type, 'SAN');
+  const again = migrateSewer(storm);
+  assert.deepEqual(again.structures.map((s) => s.type), ['SMH', 'CB']);
+});

@@ -155,3 +155,45 @@ export function pipeRuns(reduced, lengthOf = () => NaN) {
 
 const toNum = (v) => (has(v) ? Number(String(v).replace(/,/g, '').trim()) : NaN);
 const norm = (s) => String(s ?? '').trim().toUpperCase();
+
+/**
+ * Structure types, storm first. The sheet's system (storm, sanitary) comes from
+ * the structure types on it, so there is no separate system setting.
+ */
+export const STRUCTURE_TYPES = [
+  { code: 'SMH', label: 'Storm manhole', system: 'storm' },
+  { code: 'DMH', label: 'Drainage manhole', system: 'storm' },
+  { code: 'CB', label: 'Catch basin', system: 'storm' },
+  { code: 'IN', label: 'Inlet', system: 'storm' },
+  { code: 'BH', label: 'Beehive', system: 'storm' },
+  { code: 'EW', label: 'Outfall / end section', system: 'storm' },
+  { code: 'SAN', label: 'Sanitary manhole', system: 'sanitary' },
+  { code: 'CMH', label: 'Combined manhole', system: 'combined' },
+  { code: 'OT', label: 'Other', system: '' },
+];
+export const SYSTEMS = [['storm', 'Storm'], ['sanitary', 'Sanitary'], ['combined', 'Combined']];
+
+export const structureLabel = (code) => STRUCTURE_TYPES.find((t) => t.code === code)?.label || code || '';
+export const structureSystem = (code) => STRUCTURE_TYPES.find((t) => t.code === code)?.system || '';
+
+/** "Storm", "Sanitary", "Storm and sanitary"... from the structures on the sheet, storm first. */
+export function sheetSystem(x) {
+  const found = new Set((x?.structures || []).map((st) => structureSystem(st.type)));
+  const names = SYSTEMS.filter(([k]) => found.has(k)).map(([, l]) => l);
+  if (!names.length) return '';
+  if (names.length === 1) return names[0];
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1].toLowerCase()}`;
+}
+
+/**
+ * Sheets saved before structure types carried the system had a sheet-wide
+ * `system` and a plain 'MH' (Manhole). Turn that MH into the matching manhole
+ * type and drop the old field. Safe to run more than once. Returns the sheet.
+ */
+export function migrateSewer(x) {
+  if (!x || !Array.isArray(x.structures)) return x;
+  const mh = { storm: 'SMH', sanitary: 'SAN', combined: 'CMH' }[x.system] || 'SAN';
+  for (const st of x.structures) if (st.type === 'MH') st.type = mh;
+  delete x.system;
+  return x;
+}

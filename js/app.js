@@ -4,7 +4,7 @@ import {
   parseAngle, parseDirection, formatDMS, formatDirection, formatSeconds, toDDMMSS, formatBearing, bearingParts, norm360,
 } from './angles.js';
 import { computeLevel, LevelError, ORDERS } from './level.js';
-import { computeStructure, pipeRuns, feetInches, parseMeasure } from './sewer.js';
+import { computeStructure, pipeRuns, feetInches, parseMeasure, STRUCTURE_TYPES, SYSTEMS, structureLabel, sheetSystem, migrateSewer } from './sewer.js';
 import { NOTE_CHIPS, notesToText, tieGeometry, tieSheetText, parseTieDirection } from './notes.js';
 import * as photos from './photos.js';
 import { fixed, signed } from './num.js';
@@ -38,10 +38,10 @@ const $crumbs = document.getElementById('crumbs');
 const job = () => data.jobs.find((j) => j.id === ui.jobId);
 const trav = () => job()?.traverses.find((t) => t.id === ui.travId);
 const lev = () => job()?.levels?.find((l) => l.id === ui.levId);
-const sew = () => job()?.sewers?.find((x) => x.id === ui.sewId);
+const sew = () => migrateSewer(job()?.sewers?.find((x) => x.id === ui.sewId));
 const cpt2 = () => job()?.ties?.find((x) => x.id === ui.tieId);
 // Jobs saved before level runs existed
-data.jobs.forEach((j) => { if (!Array.isArray(j.levels)) j.levels = []; if (!Array.isArray(j.sewers)) j.sewers = []; for (const k of ['notes', 'ties', 'photos']) if (!Array.isArray(j[k])) j[k] = []; });
+data.jobs.forEach((j) => { if (!Array.isArray(j.levels)) j.levels = []; if (!Array.isArray(j.sewers)) j.sewers = []; j.sewers.forEach(migrateSewer); for (const k of ['notes', 'ties', 'photos']) if (!Array.isArray(j[k])) j[k] = []; });
 
 let saveTimer = null;
 function persist(now = false) {
@@ -855,7 +855,11 @@ function levelReportText() {
 // ---------- sewer measure downs ----------
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const MATERIALS = ['PVC', 'RCP', 'VCP', 'DIP', 'CIP', 'HDPE', 'CMP', 'ACP', 'Brick', 'Other'];
-const STYPES = [['MH', 'Manhole'], ['CB', 'Catch basin'], ['IN', 'Inlet'], ['BH', 'Beehive'], ['EW', 'Outfall / end section'], ['OT', 'Other']];
+// Structure type picker, grouped storm first. The sheet's system comes from these.
+const typeOptions = (cur) => [...SYSTEMS, ['', 'Other']].map(([sys, label]) => {
+  const opts = STRUCTURE_TYPES.filter((t) => t.system === sys).map((t) => `<option value="${t.code}" ${cur === t.code ? 'selected' : ''}>${esc(t.label)}</option>`).join('');
+  return opts ? `<optgroup label="${label}">${opts}</optgroup>` : '';
+}).join('');
 const pointZ = (j, name) => { const p = j.points.find((q) => String(q.name).trim().toUpperCase() === String(name).trim().toUpperCase()); return p && p.z !== '' && p.z != null ? Number(p.z) : NaN; };
 const pointDist = (j) => (a, b) => {
   const pa = j.points.find((q) => String(q.name).trim().toUpperCase() === String(a).trim().toUpperCase());
@@ -878,7 +882,7 @@ function viewSewer() {
       <div><div class="eyebrow">Sewer measure down</div>
         <input id="sw-name" data-sw="name" value="${esc(x.name)}" aria-label="Sheet name" style="font-family:var(--f-display);font-size:1.6rem;font-weight:700;background:transparent;border-color:transparent;padding-left:0">
       </div>
-      <div class="row between">${seg('system', x.system, [['sanitary', 'Sanitary'], ['storm', 'Storm'], ['combined', 'Combined']])}<button class="ghost phone-only" data-act="jump-sheet">See live sheet ↓</button></div>
+      <div class="row between"><span class="small muted" id="sw-system">${esc(sheetSystem(x)) || 'Pick a structure type'}</span><button class="ghost phone-only" data-act="jump-sheet">See live sheet ↓</button></div>
       <p class="hint" style="margin:0">Measure downs are from rim to invert in ${u}${j.units === 'ft' ? `. Type decimals (6.42) or feet and inches (6'5", 6-5-1/2)` : ''}. Leave the rim blank to use the elevation of a saved point with the same name.</p>
       <datalist id="st-names">${names.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
       ${x.structures.map((st, si) => {
@@ -886,7 +890,7 @@ function viewSewer() {
         return `<div class="panel stack" style="gap:10px">
         <div class="row" style="flex-wrap:nowrap">
           <input id="st${si}-name" data-st="${si}" data-f="name" value="${esc(st.name)}" aria-label="Structure name" style="font-family:var(--f-display);font-size:1.25rem;font-weight:700;max-width:160px">
-          <select id="st${si}-type" data-st="${si}" data-f="type" aria-label="Structure type" style="max-width:170px">${STYPES.map(([k, l]) => `<option value="${k}" ${st.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <select id="st${si}-type" data-st="${si}" data-f="type" aria-label="Structure type" style="max-width:170px">${typeOptions(st.type)}</select>
           <span class="spacer"></span>
           <button class="ghost icon-btn" data-act="del-st" data-i="${si}" aria-label="Remove ${esc(st.name)}">✕</button>
         </div>
@@ -932,6 +936,8 @@ function renderSewerResults() {
     const sum = document.getElementById(`st-sum-${si}`);
     if (sum) sum.textContent = r.hasRim ? `Depth ${mdText(j, r.depth)} · low invert ${fx(r.lowInvert, j.units === 'm' ? 3 : 2)}${r.rimSource === 'point' ? ' · rim from point' : ''}` : 'No rim elevation yet. The sheet leaves blanks for the office to fill in.';
   });
+  const sysEl = document.getElementById('sw-system');
+  if (sysEl) sysEl.textContent = sheetSystem(x) || 'Pick a structure type';
   const el = document.getElementById('results');
   if (!el) return;
   const d = j.units === 'm' ? 3 : 2;
@@ -978,11 +984,11 @@ function sewerSheetHTML(reduced, runs) {
   const j = job(), x = sew(), u = unit(j);
   const d = j.units === 'm' ? 3 : 2;
   const v = (k, val) => (val == null || val === '' ? `<span class="blank" data-k="${k}"></span>` : `<span class="val" data-k="${k}">${esc(val)}</span>`);
-  const typeName = (k) => (STYPES.find(([c]) => c === k) || [k, k])[1];
-  const sysName = { sanitary: 'Sanitary', storm: 'Storm', combined: 'Combined' }[x.system] || x.system;
+  const typeName = structureLabel;
+  const sysName = sheetSystem(x);
   return `<div class="paper">
     <div class="paper-head">
-      <div><b>Sewer measure down</b> · ${esc(sysName)}</div>
+      <div><b>Sewer measure down</b>${sysName ? ` · ${esc(sysName)}` : ''}</div>
       <div class="small">${esc(x.name)}${j.quick ? '' : ` · ${esc(j.name)}${j.client ? ' (' + esc(j.client) + ')' : ''}`} · ${new Date().toLocaleDateString()} · ${u}</div>
     </div>
     ${reduced.map((r, si) => {
@@ -1016,10 +1022,10 @@ function sewerReportText() {
   const j = job(), x = sew(), u = unit(j);
   const { reduced, runs } = reduceSewer();
   const d = j.units === 'm' ? 3 : 2;
-  const L = [`SEWER MEASURE DOWN SHEET - ${x.name} (${x.system})`, j.quick ? 'Job: none' : `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}`, `Date: ${new Date().toLocaleString()}`, `Units: ${u}`, ''];
+  const L = [`SEWER MEASURE DOWN SHEET - ${x.name}${sheetSystem(x) ? ` (${sheetSystem(x)})` : ''}`, j.quick ? 'Job: none' : `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}`, `Date: ${new Date().toLocaleString()}`, `Units: ${u}`, ''];
   const BLANK = '______________';
   const elev = (v) => (Number.isFinite(v) ? fx(v, d) : BLANK);
-  const typeName = (k) => (STYPES.find(([c]) => c === k) || [k, k])[1];
+  const typeName = structureLabel;
   reduced.forEach((r, si) => {
     const st = x.structures[si];
     L.push(`${r.name} (${typeName(st.type)})`);
@@ -1691,7 +1697,7 @@ $main.addEventListener('click', async (e) => {
       const { reduced } = reduceSewer();
       const q = (c) => (/[",]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c);
       const rows = ['Structure,Type,Rim,Direction,Size,Material,Measure down,Invert,To,Notes'];
-      reduced.forEach((r, si) => r.pipes.forEach((p) => rows.push([r.name, sew().structures[si].type, Number.isFinite(r.rim) ? fixed(r.rim, 3) : '', p.dir, p.size, p.material, Number.isFinite(p.mdValue) ? fixed(p.mdValue, 3) : '', Number.isFinite(p.invert) ? fixed(p.invert, 3) : '', p.to, p.notes].map(q).join(','))));
+      reduced.forEach((r, si) => r.pipes.forEach((p) => rows.push([r.name, structureLabel(sew().structures[si].type), Number.isFinite(r.rim) ? fixed(r.rim, 3) : '', p.dir, p.size, p.material, Number.isFinite(p.mdValue) ? fixed(p.mdValue, 3) : '', Number.isFinite(p.invert) ? fixed(p.invert, 3) : '', p.to, p.notes].map(q).join(','))));
       offerFile(`${sew().name.replace(/[^\w-]+/g, '_')}.csv`, rows.join('\n'), 'text/csv'); break;
     }
     case 'note-chip': {
