@@ -194,8 +194,8 @@ td.t { font-family: var(--f-body); }
 .tool .ico { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); }
 .tool .ico svg { width: 30px; height: 30px; }
 .tool:hover .ico, .tool:focus-visible .ico, .tool:active .ico { background: var(--accent); color: var(--accent-ink); }
-.tool { border: 2px solid var(--accent); }
-.tool:hover, .tool:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+.tool { border: 2px solid var(--band-accent); }  /* the bright orange of the home band link, not the deeper --accent */
+.tool:hover, .tool:focus-visible { border-color: var(--band-accent); box-shadow: 0 0 0 2px var(--band-accent), var(--shadow); }
 @media (max-width: 520px) { .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .tool { flex-direction: column; gap: 10px; padding: 14px 12px; } .tool .title { font-size: 1.2rem; } .tool .small { font-size: .82rem; } .tool .ico { width: 46px; height: 46px; } }
 .tool svg { flex: none; }
 .soon { opacity: .6; cursor: default; }
