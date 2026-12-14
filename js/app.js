@@ -5,7 +5,7 @@ import {
 } from './angles.js';
 import { computeLevel, LevelError, ORDERS } from './level.js';
 import { computeStructure, pipeRuns, feetInches, parseMeasure, STRUCTURE_TYPES, SYSTEMS, structureLabel, sheetSystem, migrateSewer } from './sewer.js';
-import { NOTE_CHIPS, notesToText, tieGeometry, tieSheetText, parseTieDirection } from './notes.js';
+import { NOTE_CHIPS, notesToText, tieGeometry, tieSheetText, parseTieDirection, resolveTie, tieDirText, tieCheckText } from './notes.js';
 import * as photos from './photos.js';
 import { fixed, signed } from './num.js';
 import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist } from './cogo.js';
@@ -1224,10 +1224,16 @@ function viewTies() {
             <td><input id="tie${i}-obj" data-tie="${i}" data-f="object" value="${esc(t.object)}" placeholder="Hydrant, pole" style="min-width:120px"></td>
             <td><input id="tie${i}-d" class="num" style="width:78px" inputmode="decimal" data-tie="${i}" data-f="dist" value="${esc(t.dist)}"></td>
             <td><input id="tie${i}-dir" class="num" style="width:112px" data-tie="${i}" data-f="dir" value="${esc(t.dir)}" placeholder="NE or ${dirHint(j)}" autocapitalize="characters"></td>
-            <td><button class="ghost icon-btn" data-act="del-tie-row" data-i="${i}" aria-label="Remove tie">✕</button></td></tr>`).join('')}</tbody>
+            <td><button class="ghost icon-btn" data-act="del-tie-row" data-i="${i}" aria-label="Remove tie">✕</button></td></tr>
+            <tr class="tie-xy"><td colspan="4"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+              <input id="tie${i}-pt" data-tie="${i}" data-f="pt" list="pt-list" value="${esc(t.pt || '')}" placeholder="Pt #" aria-label="Tie point number" style="width:64px">
+              <input id="tie${i}-n" class="num" inputmode="decimal" data-tie="${i}" data-f="n" value="${esc(t.n || '')}" placeholder="Northing" aria-label="Tie northing" style="width:104px">
+              <input id="tie${i}-e" class="num" inputmode="decimal" data-tie="${i}" data-f="e" value="${esc(t.e || '')}" placeholder="Easting" aria-label="Tie easting" style="width:104px">
+              <span class="small" id="tie${i}-calc" aria-live="polite" style="flex-basis:100%;white-space:normal"></span></div></td></tr>`).join('')}</tbody>
         </table></div>
         <div class="row"><button data-act="add-tie-row">+ Tie</button></div>
         <p class="hint" style="margin:0">Direction is optional. Use a bearing or azimuth from the point, or a rough one like NE. The sketch draws ties to scale.</p>
+        <p class="hint" style="margin:0">Give the point and a tie object coordinates (or a saved Pt #) and the distance and direction fill in by inverse. A taped distance you type is kept, and the difference from the inverse shows as a check.</p>
         <label>Notes<input id="cp-notes" data-cp="notes" value="${esc(cp.notes)}"></label>
       </div>
       <div class="row no-print"><button class="danger ghost" data-act="ask-del-tie">Delete point</button></div>
@@ -1245,8 +1251,21 @@ function renderTieResults() {
     const v = inp.value.trim();
     if (inp.dataset.f === 'dist') inp.setAttribute('aria-invalid', !!v && !(Number(v) > 0));
     if (inp.dataset.f === 'dir') inp.setAttribute('aria-invalid', !!v && !Number.isFinite(parseTieDirection(v).az));
+    if (inp.dataset.f === 'n' || inp.dataset.f === 'e') inp.setAttribute('aria-invalid', !!v && !Number.isFinite(Number(v)));
   });
-  const g = tieGeometry(cp.ties);
+  cp.ties.forEach((t, i) => {
+    const r = resolveTie(cp, t);
+    const d = document.getElementById(`tie${i}-d`), dir = document.getElementById(`tie${i}-dir`), out = document.getElementById(`tie${i}-calc`);
+    if (d) { d.placeholder = r.calc ? fixed(r.calc.dist, 2) : ''; d.classList.toggle('calc', !!r.calc && r.distSrc === 'computed'); }
+    if (dir) { dir.placeholder = r.calc ? fmtDir(j, r.calc.az) : `NE or ${dirHint(j)}`; dir.classList.toggle('calc', r.dirSrc === 'computed'); }
+    if (!out) return;
+    if (!r.calc) { out.className = 'small muted'; out.textContent = ''; return; }
+    const chk = tieCheckText(r);
+    const big = Number.isFinite(r.check) && Math.abs(r.check) >= (unit(j) === 'm' ? 0.03 : 0.1);
+    out.className = `small ${big ? 'warn-text' : 'calc-text'}`;
+    out.textContent = chk ? `Taped ${fixed(r.dist, 2)} vs ${chk}` : `Computed: ${fixed(r.calc.dist, 2)} ${unit(j)}, ${fmtDir(j, r.calc.az)}`;
+  });
+  const g = tieGeometry(cp.ties, cp);
   const tagged = j.photos.filter((ph) => ph.tag && ph.tag.trim().toUpperCase() === String(cp.name).trim().toUpperCase());
   el.innerHTML = `
   <div class="panel stack">
@@ -1935,7 +1954,18 @@ $main.addEventListener('input', (e) => {
     }
     persist(); renderTieResults(); return;
   }
-  if (el.dataset.tie) { cpt2().ties[+el.dataset.tie][el.dataset.f] = el.value; persist(); renderTieResults(); return; }
+  if (el.dataset.tie) {
+    const i = +el.dataset.tie, t = cpt2().ties[i];
+    t[el.dataset.f] = el.value;
+    if (el.dataset.f === 'pt') {
+      const p = j.points.find((q) => String(q.name) === el.value.trim());
+      if (p) {
+        for (const k of ['n', 'e']) { if (p[k] !== '' && p[k] != null) t[k] = String(p[k]); const inp = document.getElementById(`tie${i}-${k}`); if (inp) inp.value = t[k] || ''; }
+        if (!String(t.object || '').trim() && p.desc) { t.object = String(p.desc); const o = document.getElementById(`tie${i}-obj`); if (o) o.value = t.object; }
+      }
+    }
+    persist(); renderTieResults(); return;
+  }
   if (el.dataset.sw) { sew()[el.dataset.sw] = el.value; persist(); return; }
   if (el.dataset.st) {
     const st = sew().structures[+el.dataset.st];

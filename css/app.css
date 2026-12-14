@@ -321,3 +321,9 @@ details.tips { border-left: 3px solid var(--accent); padding: 4px 0 4px 10px; }
 .tool.dragging { border-color: var(--accent); box-shadow: 0 6px 18px rgba(0,0,0,.18); opacity: .92; }
 .tool.dragging .drag { cursor: grabbing; }
 @media (max-width: 520px) { .tools.editing { grid-template-columns: 1fr; } .tool.editing { flex-direction: row; padding: 6px 8px; } .tool.editing .title { font-size: 1rem; } }
+
+/* Control ties: values filled by inverse from coordinates */
+input.calc::placeholder { color: var(--accent-text); font-style: italic; opacity: 1; }
+.calc-text { color: var(--accent-text); }
+.warn-text { color: var(--warn); font-weight: 600; }
+table.entry tr.tie-xy td { padding-top: 0; border-top: 0; white-space: normal; max-width: 0; }
