@@ -27,6 +27,7 @@ const ASSETS = [
   'img/icon-96.png',
   'img/icon-maskable-512.png',
   'img/logo-480.png',
+  'img/logo-960.png',
   'css/app.css',
   'css/contours.svg',
   'js/angles.js',
