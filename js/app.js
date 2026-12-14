@@ -888,11 +888,7 @@ function viewSewer() {
           <span class="spacer"></span>
           <button class="ghost icon-btn" data-act="del-st" data-i="${si}" aria-label="Remove ${esc(st.name)}">✕</button>
         </div>
-        <div class="grid3">
-          <label>Rim elevation <span class="hint">optional</span><input id="st${si}-rim" class="num" inputmode="decimal" data-st="${si}" data-f="rim" value="${esc(st.rim)}" placeholder="${Number.isFinite(pz) ? `${pz} (point)` : ''}"></label>
-          <label>Measure down to invert <span class="hint">required</span><input id="st${si}-sump" class="num" data-st="${si}" data-f="sump" value="${esc(st.sump)}"></label>
-          <label>Notes<input id="st${si}-notes" data-st="${si}" data-f="notes" value="${esc(st.notes)}" placeholder="i.e. condition"></label>
-        </div>
+        <label>Measure down to invert <span class="hint">required</span><input id="st${si}-sump" class="num" data-st="${si}" data-f="sump" value="${esc(st.sump)}"></label>
         <div class="scroll"><table class="entry">
           <thead><tr><th>Direction <span class="hint" style="text-transform:none;letter-spacing:0">optional</span></th><th>Measure down</th><th class="n">Invert</th><th>Size (in)</th><th>Material</th><th>To structure</th><th>Length</th><th></th></tr></thead>
           <tbody>${st.pipes.map((p, pi) => `<tr>
@@ -907,6 +903,10 @@ function viewSewer() {
           </tr>`).join('')}</tbody>
         </table></div>
         <div class="row between"><button data-act="add-pipe" data-i="${si}">+ Pipe</button><span class="small muted" id="st-sum-${si}"></span></div>
+        <div class="grid2">
+          <label>Rim elevation <span class="hint">optional</span><input id="st${si}-rim" class="num" inputmode="decimal" data-st="${si}" data-f="rim" value="${esc(st.rim)}" placeholder="${Number.isFinite(pz) ? `${pz} (point)` : ''}"></label>
+          <label>Notes<input id="st${si}-notes" data-st="${si}" data-f="notes" value="${esc(st.notes)}" placeholder="i.e. condition"></label>
+        </div>
       </div>`;
       }).join('')}
       <div class="row"><button class="primary" data-act="add-st">+ Add structure</button></div>
@@ -1674,7 +1674,7 @@ $main.addEventListener('click', async (e) => {
         back.to = name;
         st.type = last.type; st.pipes[0].to = last.name; st.pipes[0].size = last.pipes[0]?.size || ''; st.pipes[0].material = last.pipes[0]?.material || ''; }
       x.structures.push(st); persist(); viewSewer();
-      document.getElementById(`st${x.structures.length - 1}-rim`)?.focus();
+      document.getElementById(`st${x.structures.length - 1}-sump`)?.focus();
       break;
     }
     case 'del-st': { const x = sew(); if (x.structures.length > 1) { x.structures.splice(+btn.dataset.i, 1); persist(); viewSewer(); } break; }
