@@ -1245,7 +1245,7 @@ function viewPhotos() {
         <span class="small muted" id="ph-status"></span>
       </div>
       ${gpsToggle('Tag photos I take with my location', 'Photos you choose from the phone are not tagged, since they may be from somewhere else.')}
-      <p class="hint" style="margin:0">Photos are made smaller and kept on this device. They are not in the job backup file, so save any you need to keep.</p>
+      <p class="hint" style="margin:0">Photos are made smaller and kept on this phone so they open with no signal. Google Drive backup and backup files (on the Jobs screen) include them with your jobs.</p>
     </div>
     ${tags.length ? `<div class="row" style="gap:6px"><button class="chip" data-act="ph-filter" data-tag="" aria-pressed="${!filter}">All</button>${tags.map((t) => `<button class="chip" data-act="ph-filter" data-tag="${esc(t)}" aria-pressed="${filter.toUpperCase() === t.toUpperCase()}">${esc(t)}</button>`).join('')}</div>` : ''}
     ${shown.length ? `<div class="gallery">${shown.map((ph) => `<button class="tile" data-act="view-photo" data-id="${ph.id}">
@@ -1837,12 +1837,6 @@ $main.addEventListener('input', (e) => {
 
 $main.addEventListener('change', (e) => {
   const el = e.target;
-  if (el.id === 'restore-file' && el.files?.[0]) {
-    el.files[0].text().then((txt) => {
-      try { const n = store.importJSON(data, txt); persist(true); viewJobs(); toast(`${n} job${n === 1 ? '' : 's'} restored`); }
-      catch (err) { toast(err.message || 'That file could not be read'); }
-    });
-  }
   if ((el.id === 'ph-camera' || el.id === 'ph-pick') && el.files?.length) addPhotos([...el.files], el.id === 'ph-camera');
   if (el.id === 'gps-tag') {
     ui.gpsTag = el.checked; persist(true);
