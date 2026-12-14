@@ -297,3 +297,19 @@ details.tips { border-left: 3px solid var(--accent); padding: 4px 0 4px 10px; }
 .geo-line .warn { color: var(--warn); font-weight: 600; }
 .geo-line a { color: var(--accent-text); font-weight: 600; }
 .tile .geo-pin { float: right; }
+
+/* Home tile order: "Edit order" mode (js/tile-order.js) */
+.tools-head { margin-bottom: -4px; min-height: 36px; }
+.tools-head .small-btn { padding: 6px 12px; font-size: .9rem; min-height: 36px; }
+.tools.editing { grid-template-columns: 1fr; gap: 8px; max-width: 560px; }
+.tool.editing { flex-direction: row; align-items: center; gap: 10px; padding: 8px 10px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tool.editing .ico { width: 40px; height: 40px; }
+.tool.editing .ico svg { width: 24px; height: 24px; }
+.tool.editing .title { flex: 1; font-size: 1.05rem; }
+.tool.editing .drag { display: grid; place-items: center; width: 40px; height: 44px; margin: -4px 0; cursor: grab; touch-action: none; color: var(--muted, #666); }
+.tool.editing .moves { display: flex; gap: 4px; }
+.tool.editing .moves button { min-width: 44px; min-height: 44px; padding: 0; font-size: 1rem; }
+.tool.editing:first-child .moves button[data-act="tile-up"], .tool.editing:last-child .moves button[data-act="tile-down"] { visibility: hidden; }
+.tool.dragging { border-color: var(--accent); box-shadow: 0 6px 18px rgba(0,0,0,.18); opacity: .92; }
+.tool.dragging .drag { cursor: grabbing; }
+@media (max-width: 520px) { .tools.editing { grid-template-columns: 1fr; } .tool.editing { flex-direction: row; padding: 6px 8px; } .tool.editing .title { font-size: 1rem; } }

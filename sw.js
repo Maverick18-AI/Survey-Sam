@@ -49,6 +49,7 @@ const ASSETS = [
   'js/sheet.js',
   'js/stadia.js',
   'js/store.js',
+  'js/tile-order.js',
   'js/traverse.js',
 ];
 

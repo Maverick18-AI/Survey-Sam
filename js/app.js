@@ -18,6 +18,7 @@ import { renderGrade, gradeIcon, gradePdf } from './grade-view.js';
 import { renderImport } from './import-view.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
 import { initBackup, mountBackupPanel } from './backup-view.js';
+import { orderTiles, moveTile, isDefaultOrder } from './tile-order.js';
 import { getFix, cleanFix, parseLatLon, formatLatLon, accuracyText, isRough, mapsUrl, directionsUrl, GPS_NOTE } from './geo.js';
 
 // ---------- state ----------
@@ -126,6 +127,7 @@ const icons = {
   notes: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="6" y="3" width="16" height="22" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9h8M10 13h8M10 17h5" stroke="currentColor" stroke-width="2"/></svg>`,
   ties: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M14 14 L5 6M14 14 L25 9M14 14 L9 25" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2"/><circle cx="5" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="23" y="7" width="4" height="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 25h4" stroke="currentColor" stroke-width="2"/></svg>`,
   photo: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="7" width="22" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="14" cy="15" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7l2-3h4l2 3" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
+  grip: `<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><g fill="currentColor"><circle cx="7" cy="5" r="1.6"/><circle cx="13" cy="5" r="1.6"/><circle cx="7" cy="10" r="1.6"/><circle cx="13" cy="10" r="1.6"/><circle cx="7" cy="15" r="1.6"/><circle cx="13" cy="15" r="1.6"/></g></svg>`,
   soon: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="5" y="4" width="18" height="21" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 10h10M9 15h10M9 20h6" stroke="currentColor" stroke-width="2"/></svg>`,
 };
 document.getElementById('logo').innerHTML = icons.logo;
@@ -224,6 +226,7 @@ function render() {
   if (v === 'level' && !lev()) v = 'job';
   if (v === 'sewer' && !sew()) v = 'job';
   ui.view = v;
+  if (v !== 'job') editTiles = false;
   const j = job();
   const crumbs = [];
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
@@ -283,6 +286,8 @@ function viewCurves() {
 }
 
 // ---------- home: tools first ----------
+let editTiles = false; // "Edit order" mode for the tool tiles; not saved, so the app always opens ready to use
+let homeTiles = []; // default tile keys, set each time the home screen draws
 function viewJob() {
   const j = job();
   const work = [
@@ -300,7 +305,29 @@ function viewJob() {
   ].reverse();
   // Tool card subtext reads in Title Case: each word's first letter is raised and the rest is left alone, so CSV, RCP and BS / FS keep their caps.
   const titleCase = (s) => s.replace(/(^|[\s/(-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
-  const tool = (act, view, icon, title, sub) => `<button class="card tool" data-act="${act}" ${view ? `data-view="${view}"` : ''}><span class="ico">${icon}</span><span><span class="title">${title}</span><br><span class="small muted">${titleCase(sub)}</span></span></button>`;
+  // Each tile is keyed by its screen (or its action for the "new" tools) so a saved order survives renames.
+  const tool = (act, view, icon, title, sub) => ({
+    key: view || act, title,
+    html: `<button class="card tool" data-act="${act}" ${view ? `data-view="${view}"` : ''}><span class="ico">${icon}</span><span><span class="title">${title}</span><br><span class="small muted">${titleCase(sub)}</span></span></button>`,
+    edit: `<div class="card tool editing" data-key="${view || act}"><span class="drag" aria-hidden="true" title="Drag to move">${icons.grip}</span><span class="ico">${icon}</span><span class="title">${title}</span>
+      <span class="moves"><button type="button" class="ghost" data-act="tile-up" data-key="${view || act}" aria-label="Move ${title} up">▲</button><button type="button" class="ghost" data-act="tile-down" data-key="${view || act}" aria-label="Move ${title} down">▼</button></span></div>`,
+  });
+  const tools = [
+    tool('new-trav', '', icons.trav, 'Traverse', 'Closure, precision, compass rule, coordinates and area'),
+    tool('new-lev', '', icons.level, 'Level run', 'BS / FS book, elevations, misclosure and adjustment'),
+    tool('new-sew', '', icons.sewer, 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow'),
+    tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angles, stadia'),
+    tool('nav', 'curves', curvesIcon, 'Curves', 'Horizontal and vertical curves, stakeout deflections'),
+    tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import collector files or CSV`),
+    tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`),
+    tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`),
+    tool('nav', 'photos', icons.photo, 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`),
+    tool('nav', 'grade', gradeIcon, 'Grade and cut/fill', `${(j.grades || []).length} sheet${(j.grades || []).length === 1 ? '' : 's'} · stakes, offsets, lath marks`),
+    tool('nav', 'pipes', pipesIcon, 'Pipe sizes and types', 'RCP, VCP, PVC, corrugated plastic and metal, steel'),
+  ];
+  const defaults = homeTiles = tools.map((t) => t.key);
+  const byKey = Object.fromEntries(tools.map((t) => [t.key, t]));
+  const order = orderTiles(defaults, ui.tileOrder);
   $main.innerHTML = `
   <div class="stack">
     <div class="home-band">
@@ -308,19 +335,16 @@ function viewJob() {
         <p class="sub">${j.quick ? 'No job selected' : `Job: <b>${esc(j.name)}</b>`} · <a href="#jobs">${j.quick ? 'Use a job' : 'Change'}</a></p></div>
       <div class="readout" aria-label="Working settings"><span>${j.units === 'm' ? 'Meters' : 'Feet'}</span><span>${j.dirMode === 'azimuth' ? 'Azimuths' : 'Bearings'}</span></div>
     </div>
-    <div class="tools">
-      ${tool('new-trav', '', icons.trav, 'Traverse', 'Closure, precision, compass rule, coordinates and area')}
-      ${tool('new-lev', '', icons.level, 'Level run', 'BS / FS book, elevations, misclosure and adjustment')}
-      ${tool('new-sew', '', icons.sewer, 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow')}
-      ${tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angles, stadia')}
-      ${tool('nav', 'curves', curvesIcon, 'Curves', 'Horizontal and vertical curves, stakeout deflections')}
-      ${tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import collector files or CSV`)}
-      ${tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`)}
-      ${tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`)}
-      ${tool('nav', 'photos', icons.photo, 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`)}
-      ${tool('nav', 'grade', gradeIcon, 'Grade and cut/fill', `${(j.grades || []).length} sheet${(j.grades || []).length === 1 ? '' : 's'} · stakes, offsets, lath marks`)}
-      ${tool('nav', 'pipes', pipesIcon, 'Pipe sizes and types', 'RCP, VCP, PVC, corrugated plastic and metal, steel')}
+    <div class="row between tools-head">
+      <span class="small muted">${editTiles ? 'Drag a tile by its handle, or use the arrows. The order is saved on this device.' : ''}</span>
+      <span class="row" style="gap:8px">${editTiles
+        ? `${isDefaultOrder(order, defaults) ? '' : '<button class="ghost" data-act="tiles-reset">Reset to default</button>'}<button class="primary" data-act="tiles-done">Done</button>`
+        : '<button class="ghost small-btn" data-act="tiles-edit">Edit order</button>'}</span>
     </div>
+    <div class="tools${editTiles ? ' editing' : ''}" id="tools">
+      ${order.map((k) => (editTiles ? byKey[k].edit : byKey[k].html)).join('\n      ')}
+    </div>
+    ${editTiles ? '<div class="row" style="justify-content:flex-end"><button class="primary" data-act="tiles-done">Done</button></div>' : ''}
 
 
     <div class="panel row" style="gap:20px">
@@ -351,6 +375,52 @@ function viewJob() {
       </div>
     </details>
   </div>`;
+  if (editTiles) wireTileDrag(document.getElementById('tools'), defaults);
+}
+
+// Save a new tile order (nothing is stored while it matches the default, so new tools keep their place).
+function saveTileOrder(order, defaults) {
+  if (isDefaultOrder(order, defaults)) delete ui.tileOrder; else ui.tileOrder = order;
+  persist(true);
+}
+
+// Drag to reorder in "Edit order" mode. Pointer events cover mouse, pen and touch alike;
+// the handle has touch-action: none so an iPhone drags the tile instead of scrolling the page.
+function wireTileDrag(grid, defaults) {
+  let drag = null;
+  const keys = () => [...grid.querySelectorAll('.tool[data-key]')].map((el) => el.dataset.key);
+  grid.addEventListener('pointerdown', (e) => {
+    const handle = e.target.closest('.drag');
+    if (!handle || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const tile = handle.closest('.tool');
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    drag = { tile, handle, id: e.pointerId, before: keys().join() };
+    tile.classList.add('dragging');
+  });
+  grid.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('.tool[data-key]');
+    if (over && over !== drag.tile && grid.contains(over)) {
+      const tiles = [...grid.children];
+      // Moving forward drops after the tile under the finger, moving back drops before it
+      grid.insertBefore(drag.tile, tiles.indexOf(over) > tiles.indexOf(drag.tile) ? over.nextSibling : over);
+      // Moving the tile in the page drops the pointer capture, so take it back
+      try { drag.handle.setPointerCapture(drag.id); } catch {}
+    }
+    // Keep the page scrolling when a tile is dragged near the top or bottom edge
+    const edge = 60;
+    if (e.clientY < edge) window.scrollBy(0, -12); else if (e.clientY > window.innerHeight - edge) window.scrollBy(0, 12);
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.tile.classList.remove('dragging');
+    const changed = keys().join() !== drag.before;
+    drag = null;
+    if (changed) { saveTileOrder(keys(), defaults); viewJob(); }
+  };
+  grid.addEventListener('pointerup', end);
+  grid.addEventListener('pointercancel', end);
 }
 
 const methodName = (m) => ({ interior: 'Interior angles', anglesRight: 'Angles right', directions: 'Bearings / azimuths' }[m] || m);
@@ -1595,6 +1665,17 @@ $main.addEventListener('click', async (e) => {
       data.jobs.splice(1, 0, nj); ui.jobId = nj.id; persist(true); go('job'); break;
     }
     case 'open-job': ui.jobId = btn.dataset.id; go('job'); break;
+    case 'tiles-edit': editTiles = true; viewJob(); break;
+    case 'tiles-done': editTiles = false; viewJob(); break;
+    case 'tiles-reset': delete ui.tileOrder; persist(true); viewJob(); toast('Tools back in the default order'); break;
+    case 'tile-up': case 'tile-down': {
+      const tiles = [...document.querySelectorAll('#tools .tool[data-key]')].map((el) => el.dataset.key);
+      const key = btn.dataset.key, act = btn.dataset.act;
+      saveTileOrder(moveTile(tiles, key, act === 'tile-up' ? -1 : 1), homeTiles);
+      viewJob();
+      document.querySelector(`#tools [data-act="${act}"][data-key="${key}"]`)?.focus();
+      break;
+    }
     case 'nav': if (btn.dataset.tagto != null) ui.photoTag = btn.dataset.tagto; go(btn.dataset.view); break;
     case 'new-trav': {
       const nt = store.newTraverse(`Traverse ${j.traverses.length + 1}`);
