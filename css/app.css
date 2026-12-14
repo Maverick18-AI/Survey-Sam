@@ -272,8 +272,6 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
 .home-band .sub { color: var(--band-muted); margin: 6px 0 0; font-size: .95rem; }
 .home-band .sub b { color: var(--band-ink); }
 .home-band a { color: var(--band-accent); font-weight: 600; }
-.home-band .readout { display: flex; gap: 6px; flex-wrap: wrap; }
-.home-band .readout span { font-family: var(--f-data); font-size: .85rem; padding: 4px 10px; border-radius: 6px; background: var(--band-2); border: 1px solid rgba(255, 255, 255, .12); color: var(--band-ink); }
 @media (max-width: 520px) {
   .home-band { border-radius: 0; margin-inline: calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding-inline: max(16px, env(safe-area-inset-left, 0px)); }
 }

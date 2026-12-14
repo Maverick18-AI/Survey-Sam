@@ -333,7 +333,6 @@ function viewJob() {
     <div class="home-band">
       <div><h1>Tools</h1>
         <p class="sub">${j.quick ? 'No job selected' : `Job: <b>${esc(j.name)}</b>`} · <a href="#jobs">${j.quick ? 'Use a job' : 'Change'}</a></p></div>
-      <div class="readout" aria-label="Working settings"><span>${j.units === 'm' ? 'Meters' : 'Feet'}</span><span>${j.dirMode === 'azimuth' ? 'Azimuths' : 'Bearings'}</span></div>
     </div>
     <div class="row between tools-head">
       <span class="small muted">${editTiles ? 'Drag a tile by its handle, or use the arrows. The order is saved on this device.' : ''}</span>
