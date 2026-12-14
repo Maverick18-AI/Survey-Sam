@@ -29,7 +29,7 @@ Angles can be typed as `45.3015` (DDD.MMSS), `45 30 15` or `45°30'15"`, and bea
 
 ## Brand assets
 The approved logo files are in `brand/` exactly as supplied, and they are the authority for the brand: don't redraw, recolor or crop them. The app serves smaller copies from `img/`, made from them by resizing only:
-- `img/logo-480.png`: the transparent logo in the header (from `surveysam-logo-transparent.png`).
+- `img/logo-480.png`, `img/logo-960.png`: the transparent logo in the header (44px tall on phones, 64px on tablets, 96px on desktop) (from `surveysam-logo-transparent.png`).
 - `img/icon-96.png`: the compass icon that replaces it on screens narrower than 340 px.
 - `img/banner-720.jpg`, `img/banner-1440.jpg`: the green topographic logo on the loading screen and in this README.
 - `img/icon-192.png`, `img/icon-512.png`: PWA icons. `img/icon-maskable-512.png` and `img/apple-touch-icon.png` are the same icon centered on the header green (`#10231c`), so Android and iOS have a background to crop.
