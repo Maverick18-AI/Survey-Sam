@@ -189,7 +189,7 @@ td.t { font-family: var(--f-body); }
 .tag { display: inline-block; font-size: .8rem; padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-weight: 700; white-space: nowrap; }
 .tools { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .tool { display: flex; flex-direction: row; gap: 14px; align-items: flex-start; position: relative; overflow: hidden; padding: 16px; }
-.tool .title { font-size: 1.35rem; line-height: 1.1; }
+.tool .title { font-size: 1.35rem; line-height: 1.1; text-transform: uppercase; letter-spacing: .02em; }
 /* Icon sits on a square plate, like a survey target; it fills with flagging orange on hover and press. */
 .tool .ico { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); }
 .tool .ico svg { width: 30px; height: 30px; }
