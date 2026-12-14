@@ -1,7 +1,7 @@
 import * as store from './store.js';
 import { computeTraverse, TraverseError, pointsToCSV, parsePNEZD } from './traverse.js';
 import {
-  parseAngle, parseDirection, formatDMS, formatDirection, formatSeconds, toDDMMSS, formatBearing, norm360,
+  parseAngle, parseDirection, formatDMS, formatDirection, formatSeconds, toDDMMSS, formatBearing, bearingParts, norm360,
 } from './angles.js';
 import { computeLevel, LevelError, ORDERS } from './level.js';
 import { computeStructure, pipeRuns, feetInches, parseMeasure } from './sewer.js';
@@ -1353,7 +1353,14 @@ function viewCogo() {
       + pointFields('b', 'Point B') + `<div class="grid2">${kind === 'dd' ? f('d2', `${dirLabel(j)} from B`, dirHint(j), 'text') : f('r2', `Distance from B (${unit(j)})`)}</div>`
       + `<label>New point # <span class="hint">To save the result</span><input id="c-newP" data-c="newP" value="${esc(c.newP || '')}"></label>`;
   }
-  if (tab === 'convert') body = `${f('ang', 'Angle or direction', '45.3015, 45 30 15, 45.5d or N45.3015E', 'text')}`;
+  if (tab === 'convert') {
+    const cv = c.cv || 'brg';
+    body = `<div class="row">${seg('cv', cv, [['brg', 'Bearing ↔ Azimuth'], ['ang', 'Angle formats']])}</div>`
+      + (cv === 'brg'
+        ? `${f('brg', 'Bearing or azimuth', 'N45.3015E, S 30 15 00 W or 225.3015', 'text')}
+          <p class="hint" style="margin:0">Type a bearing (starts with N or S) to get the azimuth, or an azimuth (0 to 360) to get the bearing. Angles go in like the rest of the app: 45.3015, 45 30 15 or 45°30'15". Due directions work too: N, E, S, W or DUE EAST.</p>`
+        : f('ang', 'Angle or direction', '45.3015, 45 30 15, 45.5d or N45.3015E', 'text'));
+  }
   if (tab === 'stadia') {
     const ak = c.sak || 'level';
     body = `<div class="grid3">${f('sT', `Top hair (${unit(j)})`)}${f('sM', 'Middle hair', 'optional')}${f('sB', `Bottom hair (${unit(j)})`)}</div>
@@ -1458,10 +1465,39 @@ function renderCogo() {
     ${r.midOk === false ? `<div class="notice">The middle hair is more than ${fx(r.tolerance, 3)} ${u} from the mean of the top and bottom hairs. One of the three readings is probably wrong; read them again.</div>` : ''}
     <p class="hint" style="margin:0">Stadia is good to about 1:300 to 1:1,000, so ${fx(r.horizontal, 0)} ${u} is roughly ±${fx(r.horizontal / 1000, 1)} to ±${fx(r.horizontal / 300, 1)} ${u}.</p>`);
   }
+  if (tab === 'convert' && (c.cv || 'brg') === 'brg') {
+    const s = String(c.brg || '').trim();
+    if (!s) { el.innerHTML = need('Type a bearing such as N45.3015E, or an azimuth such as 225.3015.'); return; }
+    const isBrg = /^[A-Za-z]/.test(s);
+    const az = parseDirection(s);
+    if (!Number.isFinite(az)) {
+      el.innerHTML = need(isBrg
+        ? 'That does not read as a bearing. Start with N or S, give an angle from 0 to 90, and end with E or W: N45.3015E or S 30 15 00 W.'
+        : 'That does not read as an azimuth. Give an angle from 0 to 360: 225.3015 or 225 30 15.');
+      return;
+    }
+    const sd = 1;
+    const p = bearingParts(az, sd), back = bearingParts(az + 180, sd);
+    const brg = (q) => `${q.ns} ${formatDMS(q.angle, sd)} ${q.ew}`;
+    const dueNote = (q) => (q.due ? `Due ${q.due}` : `${q.quadrant} quadrant`);
+    const azDMS = formatDMS(p.azimuth, sd);
+    const rule = p.due ? `Due ${p.due} is azimuth ${azDMS}` : p.rule === 'bearing'
+      ? `In the NE quadrant the azimuth equals the bearing angle: ${azDMS}`
+      : `In the ${p.quadrant} quadrant, azimuth = ${p.rule} = ${p.rule.replace('bearing', formatDMS(p.angle, sd))} = ${azDMS}`;
+    const azMetric = `<div class="metric${isBrg ? ' hero' : ''}"><div><div class="k">Azimuth</div><div class="v"${isBrg ? '' : ' style="font-size:1rem;white-space:nowrap"'}>${azDMS}</div><div class="s">${toDDMMSS(p.azimuth, sd)} · ${fixed(p.azimuth, 6)}°</div></div></div>`;
+    const brgMetric = `<div class="metric${isBrg ? '' : ' hero'}"><div><div class="k">Bearing</div><div class="v" style="white-space:nowrap;font-size:${isBrg ? '1rem' : 'clamp(1.2rem, 6.5vw, 2rem)'}">${brg(p)}</div><div class="s">${dueNote(p)}</div></div></div>`;
+    el.innerHTML = wrap(`<div class="metrics">
+      ${isBrg ? azMetric + brgMetric : brgMetric + azMetric}
+      <div class="metric"><div class="k">Back azimuth</div><div class="v" style="font-size:1rem">${formatDMS(back.azimuth, sd)}</div></div>
+      <div class="metric"><div class="k">Back bearing</div><div class="v" style="font-size:1rem;white-space:nowrap">${brg(back)}</div></div>
+    </div>
+    <p class="hint" style="margin:0">${esc(rule)}. Azimuths run clockwise from north, 0° to 360°.</p>`);
+    return;
+  }
   if (tab === 'convert') {
     const s = String(c.ang || '').trim();
     if (!s) { el.innerHTML = need('Type an angle or direction.'); return; }
-    const isBrg = /^[NSns]/.test(s);
+    const isBrg = /^[A-Za-z]/.test(s);
     const v = isBrg ? parseDirection(s) : parseAngle(s);
     if (!Number.isFinite(v)) { el.innerHTML = need('That does not read as an angle. Try 45.3015, 45 30 15 or N45.3015E.'); return; }
     const asDir = v >= 0 && v <= 360;

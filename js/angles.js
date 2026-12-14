@@ -79,13 +79,19 @@ export function parseAngle(text) {
   return NaN;
 }
 
+const CARDINALS = { N: 0, NORTH: 0, E: 90, EAST: 90, S: 180, SOUTH: 180, W: 270, WEST: 270 };
+
 /**
  * Parse a quadrant bearing such as "N45.3015E", "N 45 30 15 E", "S 12°05'00\" W".
+ * Due directions are accepted too: "N", "E", "DUE SOUTH", "Due West".
  * Returns the azimuth in decimal degrees, or NaN.
  */
 export function parseBearing(text) {
   if (text == null) return NaN;
-  const s = String(text).trim().toUpperCase();
+  const s = String(text).trim().toUpperCase().replace(/\s+/g, ' ');
+  // Due directions: "N", "DUE EAST", "Due W"
+  const due = s.replace(/^DUE\s*/, '');
+  if (due in CARDINALS) return CARDINALS[due];
   const m = s.match(/^([NS])\s*(.+?)\s*([EW])$/);
   if (!m) return NaN;
   const a = parseAngle(m[2]);
@@ -98,13 +104,14 @@ export function parseBearing(text) {
 }
 
 /**
- * Parse a direction: a bearing when it starts with N or S, otherwise an azimuth.
+ * Parse a direction: a bearing when it starts with a letter (N, S, or a due
+ * direction such as E or DUE WEST), otherwise an azimuth.
  * So a job set to bearings still accepts a typed azimuth, and the other way round.
  */
 export function parseDirection(text) {
   if (text == null) return NaN;
   const s = String(text).trim();
-  if (/^[NSns]/.test(s)) return parseBearing(s);
+  if (/^[NSEWDnsewd]/.test(s)) return parseBearing(s);
   const a = parseAngle(s);
   if (!Number.isFinite(a) || a < 0 || a > 360) return NaN;
   return norm360(a);
@@ -149,9 +156,19 @@ export function formatSeconds(deg, decimals = 1) {
   return `${sign}${shown}"`;
 }
 
-/** Azimuth to quadrant bearing: N 45°30'15" E */
-export function formatBearing(az, secDecimals = 0) {
-  if (!Number.isFinite(az)) return '—';
+const DUE = { 0: 'North', 90: 'East', 180: 'South', 270: 'West' };
+// How each quadrant's bearing turns into an azimuth (the bearing is the angle off N or S).
+const QUADRANT_RULE = { NE: 'bearing', SE: '180° − bearing', SW: '180° + bearing', NW: '360° − bearing' };
+
+/**
+ * Break an azimuth into its quadrant bearing, rounded to the seconds shown.
+ * Returns { ns, ew, quadrant, angle, due, rule }: `angle` is the bearing angle
+ * (0 to 90) in decimal degrees, `due` is 'North', 'East', 'South' or 'West' when
+ * the direction lands exactly on one, else null, and `rule` is how the azimuth
+ * comes from the bearing in that quadrant.
+ */
+export function bearingParts(az, secDecimals = 0) {
+  if (!Number.isFinite(az)) return null;
   // Round first so 359°59'59.6" becomes north, not N 0°00'00" W
   const f = 3600 * 10 ** secDecimals;
   const a = norm360(Math.round(az * f) / f);
@@ -160,7 +177,15 @@ export function formatBearing(az, secDecimals = 0) {
   else if (a <= 180) { ns = 'S'; ew = 'E'; angle = 180 - a; }
   else if (a <= 270) { ns = 'S'; ew = 'W'; angle = a - 180; }
   else { ns = 'N'; ew = 'W'; angle = 360 - a; }
-  return `${ns} ${formatDMS(angle, secDecimals)} ${ew}`;
+  const quadrant = ns + ew;
+  return { ns, ew, quadrant, angle, azimuth: a, due: DUE[a] || null, rule: QUADRANT_RULE[quadrant] };
+}
+
+/** Azimuth to quadrant bearing: N 45°30'15" E */
+export function formatBearing(az, secDecimals = 0) {
+  const p = bearingParts(az, secDecimals);
+  if (!p) return '—';
+  return `${p.ns} ${formatDMS(p.angle, secDecimals)} ${p.ew}`;
 }
 
 /** Format as the job prefers: 'bearing' or 'azimuth'. */
