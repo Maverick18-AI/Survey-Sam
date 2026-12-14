@@ -298,7 +298,9 @@ function viewJob() {
     }),
     ...j.sewers.map((x) => ({ act: 'open-sew', id: x.id, title: x.name, kind: 'Sewer', sub: `${x.structures.length} structure${x.structures.length === 1 ? '' : 's'}` })),
   ].reverse();
-  const tool = (act, view, icon, title, sub) => `<button class="card tool" data-act="${act}" ${view ? `data-view="${view}"` : ''}><span class="ico">${icon}</span><span><span class="title">${title}</span><br><span class="small muted">${sub}</span></span></button>`;
+  // Tool card subtext reads in Title Case: each word's first letter is raised and the rest is left alone, so CSV, RCP and BS / FS keep their caps.
+  const titleCase = (s) => s.replace(/(^|[\s/(-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+  const tool = (act, view, icon, title, sub) => `<button class="card tool" data-act="${act}" ${view ? `data-view="${view}"` : ''}><span class="ico">${icon}</span><span><span class="title">${title}</span><br><span class="small muted">${titleCase(sub)}</span></span></button>`;
   $main.innerHTML = `
   <div class="stack">
     <div class="home-band">
