@@ -20,6 +20,9 @@ const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 export const KEEP = 60;
+/** Folder the app makes for files to import (email attachments saved to Drive). */
+export const INBOX = 'Survey Sam inbox';
+const SHEET_MIME = 'application/vnd.google-apps.spreadsheet';
 
 export class AuthError extends Error {}
 
@@ -182,5 +185,20 @@ export function drive({ getToken, fetchFn = (...a) => fetch(...a) }) {
     return { jobs, photos, photosMissing: ids.filter((id) => !byName.has(`${id}.jpg`)).length };
   }
 
-  return { backup, snapshots, restore, list, folder };
+  /**
+   * Text of a file picked for import. A Google Sheet is exported as CSV;
+   * other Google formats (Docs, Slides) have no file to read.
+   */
+  async function readText(id, mimeType = '') {
+    if (mimeType === SHEET_MIME) {
+      return (await call(`${API}/files/${encodeURIComponent(id)}/export?mimeType=text%2Fcsv`)).text();
+    }
+    if (mimeType.startsWith('application/vnd.google-apps.')) throw new Error('That is a Google Doc, not a file. Pick a CSV, TXT or collector file.');
+    return (await download(id)).text();
+  }
+
+  /** The inbox folder's id, made the first time it's needed. */
+  const inbox = () => folder(INBOX);
+
+  return { backup, snapshots, restore, list, folder, readText, inbox };
 }

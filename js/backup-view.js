@@ -77,6 +77,13 @@ async function signIn() {
 const getToken = async () => { if (tokenValid()) return cfg.token; throw new AuthError('Google sign-in expired. Tap Connect again.'); };
 const gd = drive({ getToken });
 
+/**
+ * For Import from Drive: a token (signing in if needed, so call it from a tap)
+ * and the same Drive client the backup uses. Same scope, so no new consent.
+ */
+export async function driveToken() { return tokenValid() ? cfg.token : signIn(); }
+export const driveClient = () => gd;
+
 function disconnect() {
   if (cfg.token) { try { window.google?.accounts?.oauth2?.revoke(cfg.token, () => {}); } catch { /* best effort */ } }
   Object.assign(cfg, { token: '', tokenExp: 0, connected: false });
