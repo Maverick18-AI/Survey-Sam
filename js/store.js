@@ -101,7 +101,7 @@ export function newSewer(name = 'Sewer sheet 1') {
   return { id: uid(), name, structures: [newStructure('MH-1')] };
 }
 
-export const newTie = () => ({ object: '', dist: '', dir: '' });
+export const newTie = () => ({ object: '', dist: '', dir: '', pt: '', n: '', e: '' });
 export const newControl = (name = 'CP-1') => ({ id: uid(), name, mark: 'Mag nail', n: '', e: '', z: '', location: '', notes: '', ties: [newTie(), newTie(), newTie()] });
 
 /** An example job so the app opens showing what it does. Clearly named as an example. */

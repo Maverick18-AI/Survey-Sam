@@ -6,7 +6,7 @@
 import { formatDMS, formatDirection, formatSeconds } from './angles.js';
 import { ORDERS } from './level.js';
 import { feetInches, structureLabel, sheetSystem } from './sewer.js';
-import { tieGeometry, parseTieDirection } from './notes.js';
+import { tieGeometry, resolveTie, tieInverse, tieDirText } from './notes.js';
 import { fixed, signed } from './num.js';
 import { geoText, GPS_NOTE } from './geo.js';
 import { formatStation, GRADE_FROM } from './grade.js';
@@ -284,7 +284,7 @@ export function gradeReport(j, g, r, { narrow = false, date = new Date() } = {})
 /** Control point tie sheet with a sketch of the ties. */
 export function tieReport(j, cp, { narrow = false, date = new Date() } = {}) {
   const u = unit(j);
-  const g = tieGeometry(cp.ties || []);
+  const g = tieGeometry(cp.ties || [], cp);
   const blocks = [{ type: 'fields', items: [['Date', today(date)], ['Crew', '']] }];
   blocks.push({ type: 'kv', items: [
     ['Point', cp.name || '—'], ['Mark', cp.mark || '—'],
@@ -296,13 +296,21 @@ export function tieReport(j, cp, { narrow = false, date = new Date() } = {}) {
   blocks.push({ type: 'plot', height: narrow ? 190 : 240, caption: 'Ties drawn to scale from the point; dashed = approximate direction',
     pts: [{ x: 0, y: 0, label: cp.name, mark: 'big' }, ...g.map((t) => ({ x: t.e, y: t.n, label: String(t.object || 'Object').slice(0, 24), mark: 'square' }))],
     segs: g.map((t) => ({ a: [0, 0], b: [t.e, t.n], dash: t.guessed || t.approx, label: fixed(t.distValue, 2) })) });
-  const rows = (cp.ties || []).filter((t) => has(t.object) || has(t.dist)).map((t, i) => {
-    const { az, approx } = parseTieDirection(t.dir);
-    const dirText = Number.isFinite(az) ? (approx ? String(t.dir).toUpperCase() : formatDirection(az, j.dirMode)) : '';
-    return { cells: [String(i + 1), t.object || '', has(t.dist) ? fixed(Number(t.dist), 2) : null, dirText] };
+  const shown = (cp.ties || []).filter((t) => has(t.object) || has(t.dist) || tieInverse(cp, t));
+  const resolved = shown.map((t) => resolveTie(cp, t));
+  const anyCalc = resolved.some((r) => r.calc);
+  const rows = shown.map((t, i) => {
+    const r = resolved[i];
+    const distText = Number.isFinite(r.dist) ? `${fixed(r.dist, 2)}${r.distSrc === 'computed' ? ' c' : ''}` : null;
+    const cells = [String(i + 1), `${t.object || ''}${has(t.pt) ? ` (pt ${String(t.pt).trim()})` : ''}`, distText, tieDirText(t, r, j.dirMode)];
+    if (anyCalc) cells.push(Number.isFinite(r.check) ? signed(r.check, 2) : '');
+    return { cells };
   });
-  rows.push({ cells: [String(rows.length + 1), null, null, null] });
-  blocks.push({ type: 'table', title: 'Ties', cols: [{ h: '#' }, { h: 'Object', wrap: true }, { h: `Distance (${u})`, align: 'r' }, { h: 'Direction' }], rows });
+  rows.push({ cells: [String(rows.length + 1), null, null, null, ...(anyCalc ? [null] : [])] });
+  const cols = [{ h: '#' }, { h: 'Object', wrap: true }, { h: `Distance (${u})`, align: 'r' }, { h: 'Direction' }];
+  if (anyCalc) cols.push({ h: 'Meas - calc', align: 'r' });
+  blocks.push({ type: 'table', title: 'Ties', cols, rows });
+  if (anyCalc) blocks.push({ type: 'text', text: 'c = computed by inverse from coordinates. Meas - calc compares a taped distance with the inverse.', gray: 0.4 });
   if (cp.notes) blocks.push({ type: 'text', text: `Notes: ${cp.notes}` });
   blocks.push({ type: 'notes', min: 3, fill: true });
   return { title: `Control point ${cp.name || ''}`.trim(), sub: sub(j), footer: `Control ties ${cp.name || ''}`.trim(), blocks };
