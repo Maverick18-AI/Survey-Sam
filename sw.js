@@ -43,6 +43,7 @@ const ASSETS = [
   'js/grade-view.js',
   'js/grade.js',
   'js/import-view.js',
+  'js/inbox.js',
   'js/level.js',
   'js/lsq.js',
   'js/notes.js',
@@ -79,7 +80,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const keep = new Set([CACHE, FONTS]);
+    const keep = new Set([CACHE, FONTS, 'survey-buddy-share']);
     for (const key of await caches.keys()) {
       if (key.startsWith('survey-buddy') && !keep.has(key)) await caches.delete(key);
     }
@@ -89,8 +90,12 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (req.method === 'POST' && url.origin === self.location.origin && url.searchParams.has('share-target')) {
+    event.respondWith(receiveShare(req));
+    return;
+  }
+  if (req.method !== 'GET') return;
 
   if (url.origin === self.location.origin) {
     event.respondWith(networkFirst(req, url));
@@ -142,6 +147,30 @@ async function fonts(req) {
     return hit;
   }
   return update;
+}
+
+// Android "Share to Survey Sam" (share_target in manifest.webmanifest). The
+// shared file is parked in a cache and the Import screen picks it up
+// (js/inbox.js takeSharedFile). Keep SHARE_CACHE, the key and the headers in
+// step with js/inbox.js; tests/share.test.mjs checks they match.
+const SHARE_CACHE = 'survey-buddy-share';
+const SHARE_KEY = 'shared-file';
+const IMPORT_EXTS = ['csv', 'txt', 'rw5', 'jxl', 'xml', 'gsi', 'asc', 'pnt'];
+
+async function receiveShare(req) {
+  try {
+    const form = await req.formData();
+    const files = form.getAll('file').filter((f) => f && typeof f !== 'string' && f.size > 0);
+    const file = files.find((f) => IMPORT_EXTS.includes(String(f.name || '').split('.').pop().toLowerCase())) || files[0];
+    const text = String(form.get('text') || '');
+    let res = null;
+    if (file) res = new Response(file, { headers: { 'x-file-name': encodeURIComponent(file.name || 'Shared file'), 'x-file-count': String(files.length) } });
+    else if (text.trim()) res = new Response(text, { headers: { 'x-file-name': '', 'x-file-count': '1' } });
+    if (res) await (await caches.open(SHARE_CACHE)).put(SHARE_KEY, res);
+  } catch (err) {
+    // Fall through: the Import screen opens and the person can pick the file by hand
+  }
+  return Response.redirect(new URL('./#import', self.registration.scope).href, 303);
 }
 
 function scopePath() {

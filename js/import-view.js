@@ -16,6 +16,9 @@ import {
 } from './collector.js';
 import { toDDMMSS } from './angles.js';
 import { fixed } from './num.js';
+import { takeSharedFile, pickDriveFile } from './inbox.js';
+import { driveToken, driveClient, clientId } from './backup-view.js';
+import { GOOGLE_API_KEY } from './cloud-config.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fx = (v, d) => (Number.isFinite(v) ? fixed(v, d) : '');
@@ -47,6 +50,9 @@ function ensureCss() {
 
 // The file stays in memory only while this screen is open; it is not saved.
 const st = { text: '', name: '', opts: {}, unitsFrom: undefined, dup: 'replace', foot: 'usft' };
+
+let driveBusy = '';      // "Opening Drive…" while the picker loads
+let sharedChecked = false;
 
 const COL_NAMES = { P: 'Point', N: 'Northing', E: 'Easting', Z: 'Elev', D: 'Desc', '-': 'skip' };
 const UNIT_LABELS = { m: 'meters', usft: 'US survey feet', ft: 'international feet' };
@@ -94,10 +100,18 @@ export function renderImport($main, ctx) {
       <div class="imp-drop" id="imp-drop">
         <div class="row">
           <label class="btn primary" style="flex-direction:row;font-size:1rem">Choose a file<input id="imp-file" type="file" accept=".csv,.txt,.rw5,.jxl,.xml,.gsi,.asc,.pnt,text/csv,text/plain,text/xml,application/xml" hidden></label>
+          <button data-imp="drive" ${driveBusy ? 'disabled' : ''}>${driveBusy ? esc(driveBusy) : 'From Google Drive'}</button>
           <span class="small muted">or drop it here</span>
         </div>
         ${st.text ? `<div class="imp-file"><b>${esc(st.name || 'Pasted text')}</b><span class="tag">${esc(FORMAT_LABELS[r.format])}</span><button class="ghost" data-imp="clear">Clear</button></div>` : ''}
       </div>
+      <details><summary>Files from email or the data collector</summary>
+        <ul class="small" style="margin:8px 0 0;padding-left:20px">
+          <li><b>From email:</b> tap the attachment's Save to Drive (or Add to Drive) button. Put it in the <b>Survey Sam inbox</b> folder if you like, then tap From Google Drive here.</li>
+          <li><b>On Android</b> (phone or data collector): once Survey Sam is installed from Chrome, share the file from the Files app, Gmail or Trimble Access and pick Survey Sam. It opens here, ready to import.</li>
+          <li><b>On iPhone:</b> save the attachment to Files, then tap Choose a file.</li>
+        </ul>
+      </details>
       <details ${st.text && !st.name ? 'open' : ''}><summary>Paste text instead</summary>
         <div class="stack" style="margin-top:8px">
           <textarea id="imp-paste" placeholder="101,5000.000,5000.000,100.25,IP FND">${st.name ? '' : esc(st.text)}</textarea>
@@ -146,6 +160,15 @@ export function renderImport($main, ctx) {
 function wire(root, $main, ctx, { r, pts, k, trav, lev }) {
   const again = () => renderImport($main, ctx);
   const load = (text, name) => { Object.assign(st, { text, name, opts: {}, unitsFrom: undefined, dup: 'replace' }); again(); };
+  // A file shared to the app on Android waits in the cache until this screen opens
+  if (!sharedChecked) {
+    sharedChecked = true;
+    takeSharedFile().then((f) => {
+      if (!f) return;
+      load(f.text, f.name);
+      ctx.toast(f.count > 1 ? `Opened ${f.name}. Share one file at a time to import the others.` : `Opened ${f.name || 'shared text'}`);
+    }).catch(() => {}).finally(() => { sharedChecked = false; });
+  }
   const readFile = (file) => file.text().then((t) => load(t, file.name)).catch(() => ctx.toast('That file could not be read'));
 
   root.addEventListener('change', (e) => {
@@ -172,6 +195,7 @@ function wire(root, $main, ctx, { r, pts, k, trav, lev }) {
     if (!btn) return;
     const act = btn.dataset.imp;
     if (act === 'clear') { load('', ''); return; }
+    if (act === 'drive') { fromDrive(ctx, load, again); return; }
     if (act === 'paste') {
       const t = root.querySelector('#imp-paste')?.value || '';
       if (!t.trim()) { ctx.toast('Paste some lines first'); return; }
@@ -188,6 +212,29 @@ function wire(root, $main, ctx, { r, pts, k, trav, lev }) {
     if (act === 'traverse' && trav) { ctx.addTraverse(traverseRecord(ctx, trav, pts, k)); return; }
     if (act === 'level' && lev) { ctx.addLevel(levelRecord(ctx, lev, k)); }
   });
+}
+
+/** Import from Drive: sign in (same Google account and permission as backup), then Google's picker. */
+async function fromDrive(ctx, load, again) {
+  if (driveBusy) return;
+  if (!clientId()) { ctx.toast('Set up Google Drive under Jobs > Back up and restore first'); return; }
+  try {
+    driveBusy = 'Signing in…'; again();
+    const token = await driveToken();
+    driveBusy = 'Opening Drive…'; again();
+    const gd = driveClient();
+    let inboxId = '';
+    try { inboxId = await gd.inbox(); } catch { /* the picker still searches all of Drive */ }
+    const picked = await pickDriveFile({ token, apiKey: GOOGLE_API_KEY, clientId: clientId(), inboxId });
+    if (!picked) { driveBusy = ''; again(); return; }
+    driveBusy = 'Downloading…'; again();
+    const text = await gd.readText(picked.id, picked.mimeType);
+    driveBusy = '';
+    load(text, /\.[a-z0-9]{2,4}$/i.test(picked.name) ? picked.name : `${picked.name}.csv`);
+  } catch (e) {
+    driveBusy = ''; again();
+    ctx.toast(e?.message || 'Could not open Google Drive');
+  }
 }
 
 const round = (v, d = 6) => (Number.isFinite(v) ? +v.toFixed(d) : v);
