@@ -49,6 +49,8 @@ const ASSETS = [
   'js/collector.js',
   'js/curves-view.js',
   'js/curves.js',
+  'js/files-view.js',
+  'js/files.js',
   'js/gdrive.js',
   'js/geo.js',
   'js/grade-view.js',

@@ -4,7 +4,7 @@
 //
 // ctx = {
 //   job,                    the open job (read only here)
-//   upsertPoints(points),   save points, returns { added, replaced }
+//   saveFile(rec),          keep the points as a file in the job's Files (js/files.js); returns the record
 //   addTraverse(t),         save a new traverse record and open it
 //   addLevel(l),            save a new level run record and open it
 //   newTraverse(name), newLevel(name),  blank records from store.js
@@ -35,7 +35,6 @@ const CSS = `
 #import-view .imp-check input { width: 22px; height: 22px; }
 #import-view .imp-cols { display: flex; gap: 4px; flex-wrap: wrap; }
 #import-view .imp-cols span { font-family: var(--f-data); font-weight: 600; font-size: .8rem; padding: 2px 8px; border-radius: 6px; background: var(--band); color: var(--band-ink); }
-#import-view table td.dup { color: var(--accent-text); font-weight: 600; }
 #import-view .imp-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 #import-view details summary { cursor: pointer; font-weight: 600; }
 #import-view .imp-raw { font-family: var(--f-data); font-size: .8rem; white-space: pre; overflow-x: auto; max-height: 9em; margin: 0; padding: 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); }
@@ -49,7 +48,7 @@ function ensureCss() {
 }
 
 // The file stays in memory only while this screen is open; it is not saved.
-const st = { text: '', name: '', opts: {}, unitsFrom: undefined, dup: 'replace', foot: 'usft' };
+const st = { text: '', name: '', source: 'device', opts: {}, unitsFrom: undefined, foot: 'usft' };
 
 let driveBusy = '';      // "Opening Drive…" while the picker loads
 let sharedChecked = false;
@@ -72,9 +71,6 @@ export function renderImport($main, ctx) {
   const from = r ? (st.unitsFrom !== undefined ? st.unitsFrom : r.fileUnits) : null;
   const k = r ? unitScale(from, ju, st.foot) : 1;
   const pts = r ? scalePoints(r.points, k) : [];
-  const exists = new Set(j.points.map((p) => String(p.name)));
-  const dups = pts.filter((p) => exists.has(String(p.name))).length;
-  const toAdd = st.dup === 'skip' ? pts.length - dups : pts.length;
 
   const sel = (id, options, value, label) => `<label>${label}<select id="${id}">${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
 
@@ -131,9 +127,9 @@ export function renderImport($main, ctx) {
       ${r.format === 'csv' ? `<details><summary>First lines of the file</summary><pre class="imp-raw">${esc(st.text.split(/\r?\n/).slice(0, 6).join('\n'))}</pre></details>` : ''}
       ${pts.length ? `<div class="scroll"><table>
         <thead><tr><th>Point</th><th class="n">Northing</th><th class="n">Easting</th><th class="n">Elev</th><th>Description</th></tr></thead>
-        <tbody>${preview.map((p) => `<tr><td class="t${exists.has(String(p.name)) ? ' dup' : ''}">${esc(p.name)}</td><td class="n">${fx(p.n, cd)}</td><td class="n">${fx(p.e, cd)}</td><td class="n">${p.z === '' ? '' : fx(p.z, cd)}</td><td class="t">${esc(p.desc)}</td></tr>`).join('')}</tbody>
+        <tbody>${preview.map((p) => `<tr><td class="t">${esc(p.name)}</td><td class="n">${fx(p.n, cd)}</td><td class="n">${fx(p.e, cd)}</td><td class="n">${p.z === '' ? '' : fx(p.z, cd)}</td><td class="t">${esc(p.desc)}</td></tr>`).join('')}</tbody>
       </table></div>
-      <p class="small muted" style="margin:0">${pts.length > preview.length ? `Showing ${preview.length} of ${pts.length} points. ` : ''}${dups ? `${dups} point number${dups === 1 ? ' is' : 's are'} already in this job (shown in orange).` : ''}</p>` : '<div class="notice">No points found with these settings. Check the column order and separator.</div>'}
+      ${pts.length > preview.length ? `<p class="small muted" style="margin:0">Showing ${preview.length} of ${pts.length} points.</p>` : ''}` : '<div class="notice">No points found with these settings. Check the column order and separator.</div>'}
       ${r.checks?.length ? `<details><summary>${r.checks.length} check shot${r.checks.length === 1 ? '' : 's'} to stored points</summary><div class="scroll"><table>
         <thead><tr><th>Point</th><th>From</th><th class="n">ΔN</th><th class="n">ΔE</th><th class="n">ΔZ</th></tr></thead>
         <tbody>${r.checks.map((c) => `<tr><td class="t">${esc(c.name)}</td><td class="t">${esc(c.from)}</td><td class="n">${fx(c.dN * k, cd)}</td><td class="n">${fx(c.dE * k, cd)}</td><td class="n">${fx(c.dZ * k, cd)}</td></tr>`).join('')}</tbody>
@@ -142,10 +138,10 @@ export function renderImport($main, ctx) {
     </div>
 
     <div class="panel stack">
-      <h3>Add to ${j.quick ? 'Quick work' : esc(j.name)}</h3>
-      ${dups ? sel('imp-dup', [['replace', 'Replace them with the file’s values'], ['skip', 'Keep the ones in the job']], st.dup, 'Point numbers already in the job') : ''}
+      <h3>Save to ${j.quick ? 'Quick work' : esc(j.name)}</h3>
+      <p class="small muted" style="margin:0">The file is kept on its own under Files, with nothing else in the job changed. Tools can use its point numbers right away.</p>
       <div class="imp-actions">
-        <button class="primary" data-imp="points" ${toAdd ? '' : 'disabled'}>Import ${toAdd} point${toAdd === 1 ? '' : 's'}</button>
+        <button class="primary" data-imp="save" ${pts.length ? '' : 'disabled'}>Save to Files (${pts.length} point${pts.length === 1 ? '' : 's'})</button>
         ${trav ? `<button data-imp="traverse">Make a traverse (${trav.rows.length} course${trav.rows.length === 1 ? '' : 's'})</button>` : ''}
         ${lev ? `<button data-imp="level">Make a level run (${lev.rows.length} reading${lev.rows.length === 1 ? '' : 's'})</button>` : ''}
       </div>
@@ -159,17 +155,17 @@ export function renderImport($main, ctx) {
 
 function wire(root, $main, ctx, { r, pts, k, trav, lev }) {
   const again = () => renderImport($main, ctx);
-  const load = (text, name) => { Object.assign(st, { text, name, opts: {}, unitsFrom: undefined, dup: 'replace' }); again(); };
+  const load = (text, name, source = 'device') => { Object.assign(st, { text, name, source: name ? source : 'paste', opts: {}, unitsFrom: undefined }); again(); };
   // A file shared to the app on Android waits in the cache until this screen opens
   if (!sharedChecked) {
     sharedChecked = true;
     takeSharedFile().then((f) => {
       if (!f) return;
-      load(f.text, f.name);
+      load(f.text, f.name, 'share');
       ctx.toast(f.count > 1 ? `Opened ${f.name}. Share one file at a time to import the others.` : `Opened ${f.name || 'shared text'}`);
     }).catch(() => {}).finally(() => { sharedChecked = false; });
   }
-  const readFile = (file) => file.text().then((t) => load(t, file.name)).catch(() => ctx.toast('That file could not be read'));
+  const readFile = (file) => file.text().then((t) => load(t, file.name, 'device')).catch(() => ctx.toast('That file could not be read'));
 
   root.addEventListener('change', (e) => {
     const el = e.target;
@@ -180,7 +176,6 @@ function wire(root, $main, ctx, { r, pts, k, trav, lev }) {
     else if (el.id === 'imp-header') st.opts = { ...st.opts, format: 'csv', delim: r.delim, header: el.checked, order: r.order };
     else if (el.id === 'imp-units') st.unitsFrom = el.value || null;
     else if (el.id === 'imp-foot') st.foot = el.value;
-    else if (el.id === 'imp-dup') st.dup = el.value;
     else return;
     again();
   });
@@ -201,13 +196,12 @@ function wire(root, $main, ctx, { r, pts, k, trav, lev }) {
       if (!t.trim()) { ctx.toast('Paste some lines first'); return; }
       load(t, ''); return;
     }
-    if (act === 'points') {
-      const exists = new Set(ctx.job.points.map((p) => String(p.name)));
-      const list = st.dup === 'skip' ? pts.filter((p) => !exists.has(String(p.name))) : pts;
-      const res = ctx.upsertPoints(list.map(cleanPoint));
-      const skipped = pts.length - list.length;
-      ctx.toast(`${res.added} added, ${res.replaced} replaced${skipped ? `, ${skipped} kept` : ''}`);
-      again(); return;
+    if (act === 'save') {
+      const rec = { name: st.name, source: st.source, format: r.format, points: pts.map(cleanPoint) };
+      Object.assign(st, { text: '', name: '', opts: {}, unitsFrom: undefined });
+      const saved = ctx.saveFile(rec); // opens it on the Files screen
+      ctx.toast(`Saved ${saved.name} to Files`);
+      return;
     }
     if (act === 'traverse' && trav) { ctx.addTraverse(traverseRecord(ctx, trav, pts, k)); return; }
     if (act === 'level' && lev) { ctx.addLevel(levelRecord(ctx, lev, k)); }
@@ -230,7 +224,7 @@ async function fromDrive(ctx, load, again) {
     driveBusy = 'Downloading…'; again();
     const text = await gd.readText(picked.id, picked.mimeType);
     driveBusy = '';
-    load(text, /\.[a-z0-9]{2,4}$/i.test(picked.name) ? picked.name : `${picked.name}.csv`);
+    load(text, /\.[a-z0-9]{2,4}$/i.test(picked.name) ? picked.name : `${picked.name}.csv`, 'drive');
   } catch (e) {
     driveBusy = ''; again();
     ctx.toast(e?.message || 'Could not open Google Drive');
