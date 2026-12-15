@@ -16,6 +16,8 @@ import { renderPipes, pipesIcon } from './pipes-view.js';
 import { renderCurves, curvesIcon, curvePdf } from './curves-view.js';
 import { renderGrade, gradeIcon, gradePdf } from './grade-view.js';
 import { renderImport } from './import-view.js';
+import { renderFiles, filesIcon } from './files-view.js';
+import { makeFile, allPoints, findPoint } from './files.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
 import { initBackup, mountBackupPanel } from './backup-view.js';
 import { orderTiles, moveTile, isDefaultOrder } from './tile-order.js';
@@ -209,7 +211,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade', 'import'];
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade', 'import', 'files'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -228,9 +230,9 @@ function render() {
   const j = job();
   const crumbs = [];
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
-  if (v === 'import') crumbs.push(`<a href="#points">Points</a>`);
+  if (v === 'import') crumbs.push(`<a href="#files">Files</a>`);
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport })[v]();
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport, files: viewFiles })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Sam` : 'Survey Sam';
 }
 
@@ -271,10 +273,29 @@ function viewGrade() {
 // ---------- data collector import (js/import-view.js) ----------
 function viewImport() {
   renderImport($main, {
-    job: job(), toast, upsertPoints,
+    job: job(), toast, saveFile,
     newTraverse: store.newTraverse, newLevel: store.newLevel,
     addTraverse: (t) => { job().traverses.push(t); ui.travId = t.id; persist(true); go('traverse'); },
     addLevel: (l) => { job().levels.push(l); ui.levId = l.id; persist(true); go('level'); },
+  });
+}
+
+// ---------- imported files (js/files-view.js) ----------
+const filesState = {}; // which file is open; not saved, so the tile always opens the list
+function saveFile(rec) {
+  const j = job();
+  j.files = j.files || [];
+  const f = makeFile({ ...rec, id: store.uid(), files: j.files });
+  j.files.push(f);
+  persist(true);
+  Object.assign(filesState, { open: f.id, q: '' });
+  go('files');
+  return f;
+}
+function viewFiles() {
+  renderFiles($main, {
+    job: job(), state: filesState, save: () => persist(true), toast, offerFile,
+    copyToPoints: upsertPoints, importFile: () => go('import'),
   });
 }
 
@@ -316,7 +337,8 @@ function viewJob() {
     tool('new-sew', '', icons.sewer, 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow'),
     tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angles, stadia'),
     tool('nav', 'curves', curvesIcon, 'Curves', 'Horizontal and vertical curves, stakeout deflections'),
-    tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import collector files or CSV`),
+    tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · add and list points`),
+    tool('nav', 'files', filesIcon, 'Files', `${(j.files || []).length} imported file${(j.files || []).length === 1 ? '' : 's'} · CSV and collector files`),
     tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`),
     tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`),
     tool('nav', 'photos', icons.photo, 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`),
@@ -937,10 +959,10 @@ const typeOptions = (cur) => [...SYSTEMS, ['', 'Other']].map(([sys, label]) => {
   const opts = STRUCTURE_TYPES.filter((t) => t.system === sys).map((t) => `<option value="${t.code}" ${cur === t.code ? 'selected' : ''}>${esc(t.label)}</option>`).join('');
   return opts ? `<optgroup label="${label}">${opts}</optgroup>` : '';
 }).join('');
-const pointZ = (j, name) => { const p = j.points.find((q) => String(q.name).trim().toUpperCase() === String(name).trim().toUpperCase()); return p && p.z !== '' && p.z != null ? Number(p.z) : NaN; };
+const pointZ = (j, name) => { const p = findPoint(j, name); return p && p.z !== '' && p.z != null ? Number(p.z) : NaN; };
 const pointDist = (j) => (a, b) => {
-  const pa = j.points.find((q) => String(q.name).trim().toUpperCase() === String(a).trim().toUpperCase());
-  const pb = j.points.find((q) => String(q.name).trim().toUpperCase() === String(b).trim().toUpperCase());
+  const pa = findPoint(j, a);
+  const pb = findPoint(j, b);
   return pa && pb ? inverse(pa, pb).dist : NaN;
 };
 function reduceSewer() {
@@ -1209,7 +1231,7 @@ function viewTies() {
           <label>Elevation<input id="cp-z" class="num" inputmode="decimal" data-cp="z" value="${esc(cp.z)}" placeholder="optional"></label>
         </div>
         <label>Location<input id="cp-loc" data-cp="location" value="${esc(cp.location)}" placeholder="e.g. NE corner of curb inlet, 3 ft off edge of pavement"></label>
-        <datalist id="pt-list">${j.points.map((p) => `<option value="${esc(p.name)}">${esc(p.desc || '')}</option>`).join('')}</datalist>
+        <datalist id="pt-list">${ptOptions(j)}</datalist>
         <p class="hint" style="margin:0">Type a saved point number to fill its coordinates.</p>
         <div class="stack" style="gap:6px">
           <label>Lat/long <span class="hint">Phone GPS, approximate</span><input id="cp-geo" value="${esc(cp.geo ? formatLatLon(cp.geo) : '')}" placeholder="Use my location, or type 40.7128, -74.0060" autocomplete="off"></label>
@@ -1322,11 +1344,14 @@ async function loadThumbs(root = document) {
     else img.replaceWith(Object.assign(document.createElement('span'), { className: 'small muted', textContent: 'Not on this device' }));
   }
 }
+/** Point-number suggestions: the Points list and every imported file. */
+const ptOptions = (j) => allPoints(j).map((p) => `<option value="${esc(p.name)}">${esc([p.desc, p.file].filter(Boolean).join(' · '))}</option>`).join('');
+
 function tagNames(j) {
   const set = new Set();
   j.ties.forEach((c) => c.name && set.add(c.name));
   j.sewers.forEach((x) => x.structures.forEach((st) => st.name && set.add(st.name)));
-  j.points.forEach((p) => p.name && set.add(String(p.name)));
+  allPoints(j).forEach((p) => p.name && set.add(String(p.name)));
   return [...set];
 }
 function viewPhotos() {
@@ -1483,8 +1508,8 @@ function viewCogo() {
       <div class="tabs" role="tablist">${[['inverse', 'Inverse'], ['forward', 'Point by direction'], ['intersect', 'Intersection'], ['convert', 'Angle converter'], ['stadia', 'Stadia distance']].map(([k, l]) =>
         `<button role="tab" aria-selected="${tab === k}" data-act="cogo-tab" data-tab="${k}">${l}</button>`).join('')}</div>
       <div class="panel stack">${body}</div>
-      <datalist id="pt-list">${j.points.map((p) => `<option value="${esc(p.name)}">${esc(p.desc || '')}</option>`).join('')}</datalist>
-      <p class="hint" style="margin:0">Type a saved point number to fill its coordinates. Points come from traverses you save and from the Points list.</p>
+      <datalist id="pt-list">${ptOptions(j)}</datalist>
+      <p class="hint" style="margin:0">Type a saved point number to fill its coordinates. Points come from the Points list and your imported Files.</p>
     </div>
     <div class="sticky" id="results"></div>
   </div>`;
@@ -1644,9 +1669,9 @@ function viewPoints() {
       </table></div>` : '<p class="muted" style="margin:0">No points yet. Add one above, save them from a traverse, or import a CSV.</p>'}
     </div>
     <div class="panel stack">
-      <h3>Import points</h3>
-      <p class="small muted" style="margin:0">Bring in a CSV or TXT point file in any column order, or a Carlson .rw5, Trimble JobXML or Leica GSI file, with a preview before anything is added.</p>
-      <div class="row"><button class="primary" data-act="nav" data-view="import">Import a file</button></div>
+      <h3>Imported files</h3>
+      <p class="small muted" style="margin:0">CSV and data collector files are kept on their own under Files, not mixed into this list. Tools can still use their point numbers.</p>
+      <div class="row"><button class="primary" data-act="nav" data-view="files">Open Files</button><button data-act="nav" data-view="import">Import a file</button></div>
     </div>
   </div>`;
 }
@@ -1708,7 +1733,7 @@ $main.addEventListener('click', async (e) => {
       document.querySelector(`#tools [data-act="${act}"][data-key="${key}"]`)?.focus();
       break;
     }
-    case 'nav': if (btn.dataset.tagto != null) ui.photoTag = btn.dataset.tagto; go(btn.dataset.view); break;
+    case 'nav': if (btn.dataset.tagto != null) ui.photoTag = btn.dataset.tagto; if (btn.dataset.view === 'files') filesState.open = ''; go(btn.dataset.view); break;
     case 'new-trav': {
       const nt = store.newTraverse(`Traverse ${j.traverses.length + 1}`);
       j.traverses.push(nt); ui.travId = nt.id; persist(true); go('traverse'); break;
@@ -1946,7 +1971,7 @@ $main.addEventListener('input', (e) => {
     const c = cpt2();
     c[el.dataset.cp] = el.value;
     if (el.dataset.cp === 'name') {
-      const p = j.points.find((q) => String(q.name) === el.value.trim());
+      const p = findPoint(j, el.value);
       if (p) {
         for (const [k, v] of [['n', p.n], ['e', p.e], ['z', p.z]]) { c[k] = v === '' || v == null ? c[k] : String(v); const inp = document.getElementById(`cp-${k}`); if (inp) inp.value = c[k]; }
       }
@@ -1958,7 +1983,7 @@ $main.addEventListener('input', (e) => {
     const i = +el.dataset.tie, t = cpt2().ties[i];
     t[el.dataset.f] = el.value;
     if (el.dataset.f === 'pt') {
-      const p = j.points.find((q) => String(q.name) === el.value.trim());
+      const p = findPoint(j, el.value);
       if (p) {
         for (const k of ['n', 'e']) { if (p[k] !== '' && p[k] != null) t[k] = String(p[k]); const inp = document.getElementById(`tie${i}-${k}`); if (inp) inp.value = t[k] || ''; }
         if (!String(t.object || '').trim() && p.desc) { t.object = String(p.desc); const o = document.getElementById(`tie${i}-obj`); if (o) o.value = t.object; }
@@ -1987,7 +2012,7 @@ $main.addEventListener('input', (e) => {
     // Point # typed: fill coordinates from saved points
     if (/^[ab]P$/.test(k)) {
       const id = k[0];
-      const p = j.points.find((x) => String(x.name) === el.value.trim());
+      const p = findPoint(j, el.value);
       if (p) {
         ui.cogo[id + 'N'] = String(p.n); ui.cogo[id + 'E'] = String(p.e);
         document.getElementById(`${id}-n`).value = p.n; document.getElementById(`${id}-e`).value = p.e;
