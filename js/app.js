@@ -12,9 +12,9 @@ import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist 
 import { PAPERS, reportPDF } from './sheet.js';
 import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
-import { renderPipes, pipesIcon } from './pipes-view.js';
-import { renderCurves, curvesIcon, curvePdf } from './curves-view.js';
-import { renderGrade, gradeIcon, gradePdf } from './grade-view.js';
+import { renderPipes } from './pipes-view.js';
+import { renderCurves, curvePdf } from './curves-view.js';
+import { renderGrade, gradePdf } from './grade-view.js';
 import { renderImport } from './import-view.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
 import { initBackup, mountBackupPanel } from './backup-view.js';
@@ -118,14 +118,6 @@ function seg(name, value, options) {
 }
 
 const icons = {
-  trav: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M4 22 L9 6 L22 5 L25 19 Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="4" cy="22" r="2.5" fill="currentColor"/><circle cx="9" cy="6" r="2.5" fill="currentColor"/><circle cx="22" cy="5" r="2.5" fill="currentColor"/><circle cx="25" cy="19" r="2.5" fill="currentColor"/></svg>`,
-  cogo: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M5 23 L23 5" stroke="currentColor" stroke-width="2"/><path d="M5 23 H23" stroke="currentColor" stroke-width="2"/><path d="M13 23 A8 8 0 0 0 10.7 17.3" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
-  pts: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3v22M3 14h22" stroke="currentColor" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
-  level: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 20h22" stroke="currentColor" stroke-width="2"/><path d="M8 20V9M20 20V6" stroke="currentColor" stroke-width="2"/><path d="M5 9h6M17 6h6" stroke="currentColor" stroke-width="2"/><path d="M8 13 L20 10" stroke="currentColor" stroke-width="2" stroke-dasharray="2 2"/></svg>`,
-  sewer: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="14" r="11" stroke-width="2"/><circle cx="14" cy="14" r="8" stroke-width="1.5"/><path d="M9 11h10M8 14h12M9 17h10" stroke-width="1.5"/><circle cx="14" cy="14" r="0.6" fill="currentColor"/></svg>`,  // manhole cover from above
-  notes: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="6" y="3" width="16" height="22" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9h8M10 13h8M10 17h5" stroke="currentColor" stroke-width="2"/></svg>`,
-  ties: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M14 14 L5 6M14 14 L25 9M14 14 L9 25" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2"/><circle cx="5" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="23" y="7" width="4" height="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 25h4" stroke="currentColor" stroke-width="2"/></svg>`,
-  photo: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="7" width="22" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="14" cy="15" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7l2-3h4l2 3" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
   grip: `<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><g fill="currentColor"><circle cx="7" cy="5" r="1.6"/><circle cx="13" cy="5" r="1.6"/><circle cx="7" cy="10" r="1.6"/><circle cx="13" cy="10" r="1.6"/><circle cx="7" cy="15" r="1.6"/><circle cx="13" cy="15" r="1.6"/></g></svg>`,
   soon: `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="5" y="4" width="18" height="21" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 10h10M9 15h10M9 20h6" stroke="currentColor" stroke-width="2"/></svg>`,
 };
@@ -310,22 +302,24 @@ function viewJob() {
     edit: `<div class="card tool editing" data-key="${view || act}"><span class="drag" aria-hidden="true" title="Drag to move">${icons.grip}</span><span class="ico">${icon}</span><span class="title">${title}</span>
       <span class="moves"><button type="button" class="ghost" data-act="tile-up" data-key="${view || act}" aria-label="Move ${title} up">▲</button><button type="button" class="ghost" data-act="tile-down" data-key="${view || act}" aria-label="Move ${title} down">▼</button></span></div>`,
   });
+  // Tool tiles show a rendered 3D picture (img/tool-*.webp, 192px, made in Blender; see docs/tool-icons.md).
+  const pic = (n) => `<img src="img/tool-${n}.webp" alt="" width="64" height="64" decoding="async">`;
   const tools = [
-    tool('new-trav', '', icons.trav, 'Traverse', 'Closure, precision, compass rule, coordinates and area'),
-    tool('new-lev', '', icons.level, 'Level run', 'BS / FS book, elevations, misclosure and adjustment'),
-    tool('new-sew', '', icons.sewer, 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow'),
-    tool('nav', 'cogo', icons.cogo, 'COGO', 'Inverse, point by direction, intersections, angles, stadia'),
-    tool('nav', 'curves', curvesIcon, 'Curves', 'Horizontal and vertical curves, stakeout deflections'),
-    tool('nav', 'points', icons.pts, 'Points', `${j.points.length} saved · import collector files or CSV`),
-    tool('nav', 'notes', icons.notes, 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`),
-    tool('nav', 'ties', icons.ties, 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`),
-    tool('nav', 'photos', icons.photo, 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`),
-    tool('nav', 'grade', gradeIcon, 'Grade and cut/fill', `${(j.grades || []).length} sheet${(j.grades || []).length === 1 ? '' : 's'} · stakes, offsets, lath marks`),
+    tool('new-trav', '', pic('trav'), 'Traverse', 'Closure, precision, compass rule, coordinates and area'),
+    tool('new-lev', '', pic('level'), 'Level run', 'BS / FS book, elevations, misclosure and adjustment'),
+    tool('new-sew', '', pic('sewer'), 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow'),
+    tool('nav', 'cogo', pic('cogo'), 'COGO', 'Inverse, point by direction, intersections, angles, stadia'),
+    tool('nav', 'curves', pic('curves'), 'Curves', 'Horizontal and vertical curves, stakeout deflections'),
+    tool('nav', 'points', pic('points'), 'Points', `${j.points.length} saved · import collector files or CSV`),
+    tool('nav', 'notes', pic('notes'), 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`),
+    tool('nav', 'ties', pic('ties'), 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`),
+    tool('nav', 'photos', pic('photos'), 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`),
+    tool('nav', 'grade', pic('grade'), 'Grade and cut/fill', `${(j.grades || []).length} sheet${(j.grades || []).length === 1 ? '' : 's'} · stakes, offsets, lath marks`),
   ];
   // Reference sheets sit in their own section under the tools. They aren't in the tile order,
   // so a saved order that still lists 'pipes' simply drops it (orderTiles ignores unknown keys).
   const refs = [
-    tool('nav', 'pipes', pipesIcon, 'Pipe sizes and types', 'RCP, VCP, PVC, corrugated plastic and metal, steel'),
+    tool('nav', 'pipes', pic('pipes'), 'Pipe sizes and types', 'RCP, VCP, PVC, corrugated plastic and metal, steel'),
   ];
   const defaults = homeTiles = tools.map((t) => t.key);
   const byKey = Object.fromEntries(tools.map((t) => [t.key, t]));
