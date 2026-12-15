@@ -26,3 +26,14 @@ test('every route in VIEWS has a view function that exists', () => {
     assert.match(app, new RegExp(`function ${m[1]}\\(`), `${m[1]} is not defined`);
   }
 });
+
+// Guards against merges that drop a home tile: on 2026-12-15 a hand merge of
+// main (3D tile pictures, PR 39) into the Files branch (PR 40) kept main's
+// tools list and silently dropped the Files tile. Every tool screen keeps a tile.
+test('every tool screen has a home tile, and none is listed twice', () => {
+  const tiles = [...app.matchAll(/tool\('(?:nav|new-[a-z]+)', '([a-z]*)'/g)].map((m) => m[1]).filter(Boolean);
+  const expected = ['cogo', 'curves', 'points', 'files', 'notes', 'ties', 'photos', 'grade', 'pipes'];
+  for (const v of expected) assert.ok(tiles.includes(v), `home has no tile for ${v}`);
+  for (const a of ['new-trav', 'new-lev', 'new-sew']) assert.ok(app.includes(`tool('${a}'`), `home has no ${a} tile`);
+  assert.equal(new Set(tiles).size, tiles.length, `a home tile is listed twice: ${tiles.join(', ')}`);
+});
