@@ -9,7 +9,6 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const n3 = (v) => (Number.isFinite(v) ? fixed(v, 3) : '—');
 const n2 = (v) => (Number.isFinite(v) ? fixed(v, 2) : '—');
 
-export const pipesIcon = `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="9" cy="17" r="6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="17" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="21" cy="19.5" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 25h23" stroke="currentColor" stroke-width="2"/><path d="M16 4h9M16 8h6" stroke="currentColor" stroke-width="2"/></svg>`;
 
 const CSS = `
 #pipes-view .tabs button { white-space: nowrap; }
