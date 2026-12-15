@@ -9,7 +9,6 @@ import { uid } from './store.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const has = (v) => v != null && String(v).trim() !== '';
 
-export const gradeIcon = `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 21 L25 13" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2"/><path d="M3 24 C8 18 12 22 16 16 S23 11 25 9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 25V8" stroke="currentColor" stroke-width="2.4"/><path d="M9 8h5v4H9z" fill="currentColor"/></svg>`;
 
 const CSS = `
 #grade-view .seg-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }

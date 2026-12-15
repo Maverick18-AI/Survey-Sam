@@ -7,7 +7,6 @@ import { curveReport, verticalCurveReport, pdfName } from './reports.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export const curvesIcon = `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 24 C 7 10, 15 5, 25 4" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M3 24 L10 4 L25 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.5 2"/><circle cx="3" cy="24" r="2.3" fill="currentColor"/><circle cx="25" cy="4" r="2.3" fill="currentColor"/><rect x="8.3" y="2.3" width="3.4" height="3.4" fill="currentColor"/></svg>`;
 
 const CSS = `
 #curves-view .tabs button { white-space: nowrap; }
