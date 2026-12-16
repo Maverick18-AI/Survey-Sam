@@ -37,3 +37,12 @@ test('every tool screen has a home tile, and none is listed twice', () => {
   for (const a of ['new-trav', 'new-lev', 'new-sew']) assert.ok(app.includes(`tool('${a}'`), `home has no ${a} tile`);
   assert.equal(new Set(tiles).size, tiles.length, `a home tile is listed twice: ${tiles.join(', ')}`);
 });
+
+// Points holds the job's own points; imported files sit under Reference as File Explorer.
+test('File Explorer is a Reference tile, not one of the main tools', () => {
+  const tools = app.match(/const tools = \[([\s\S]*?)\n  \];/)[1];
+  const refs = app.match(/const refs = \[([\s\S]*?)\n  \];/)[1];
+  assert.ok(!/tool\('nav', 'files'/.test(tools), 'Files is still in the main tools');
+  assert.match(refs, /tool\('nav', 'files', [^,]+, 'File Explorer'/);
+  assert.match(refs, /tool\('nav', 'pipes'/);
+});

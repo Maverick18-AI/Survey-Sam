@@ -139,9 +139,9 @@ export function renderImport($main, ctx) {
 
     <div class="panel stack">
       <h3>Save to ${j.quick ? 'Quick work' : esc(j.name)}</h3>
-      <p class="small muted" style="margin:0">The file is kept on its own under Files, with nothing else in the job changed. Tools can use its point numbers right away.</p>
+      <p class="small muted" style="margin:0">The file is kept on its own in File Explorer, with nothing else in the job changed. Tools can use its point numbers right away.</p>
       <div class="imp-actions">
-        <button class="primary" data-imp="save" ${pts.length ? '' : 'disabled'}>Save to Files (${pts.length} point${pts.length === 1 ? '' : 's'})</button>
+        <button class="primary" data-imp="save" ${pts.length ? '' : 'disabled'}>Save to File Explorer (${pts.length} point${pts.length === 1 ? '' : 's'})</button>
         ${trav ? `<button data-imp="traverse">Make a traverse (${trav.rows.length} course${trav.rows.length === 1 ? '' : 's'})</button>` : ''}
         ${lev ? `<button data-imp="level">Make a level run (${lev.rows.length} reading${lev.rows.length === 1 ? '' : 's'})</button>` : ''}
       </div>
@@ -200,7 +200,7 @@ function wire(root, $main, ctx, { r, pts, k, trav, lev }) {
       const rec = { name: st.name, source: st.source, format: r.format, points: pts.map(cleanPoint) };
       Object.assign(st, { text: '', name: '', opts: {}, unitsFrom: undefined });
       const saved = ctx.saveFile(rec); // opens it on the Files screen
-      ctx.toast(`Saved ${saved.name} to Files`);
+      ctx.toast(`Saved ${saved.name} to File Explorer`);
       return;
     }
     if (act === 'traverse' && trav) { ctx.addTraverse(traverseRecord(ctx, trav, pts, k)); return; }

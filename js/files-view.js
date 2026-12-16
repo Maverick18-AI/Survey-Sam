@@ -1,9 +1,9 @@
-// Files screen: the imported files on this job, like a small file explorer.
+// File Explorer screen (route #files): the imported files on this job, like a small file explorer.
 // Kept apart from app.js (like grade-view.js); app.js gives it a route, a tile
 // and the callbacks below. js/files.js holds the data rules.
 //
 // ctx = { job, state, save(), toast(msg), offerFile(name, text, mime),
-//         copyToPoints(points) -> { added, replaced }, importFile() }
+//         copyToPoints(points, fileName) -> { added, replaced }, importFile() }
 
 import { sortedFiles, searchFiles, SOURCES } from './files.js';
 import { pointsToCSV } from './traverse.js';
@@ -53,7 +53,7 @@ function listHTML(j, st) {
   const shown = searchFiles(all, st.q);
   return `
   <div class="stack" id="files-view">
-    <div class="row between"><div><div class="eyebrow">${j.quick ? 'Quick work' : esc(j.name)}</div><h1>Files</h1>
+    <div class="row between"><div><div class="eyebrow">${j.quick ? 'Quick work' : esc(j.name)}</div><h1>File Explorer</h1>
       <p class="small muted" style="margin:4px 0 0">Each imported file is kept on its own. Tools can use any point number in these files.</p></div>
       <button class="primary" data-fl="import">+ Import a file</button></div>
     ${all.length > 4 ? `<input id="fl-search" type="search" placeholder="Search files, point numbers or descriptions" value="${esc(st.q || '')}" autocomplete="off">` : ''}
@@ -114,7 +114,7 @@ function wire($main, ctx) {
       case 'open': Object.assign(st, { open: b.dataset.id, renaming: '', confirmDelete: '' }); again(); window.scrollTo?.(0, 0); return;
       case 'back': Object.assign(st, { open: '', renaming: '', confirmDelete: '' }); again(); return;
       case 'csv': if (f) ctx.offerFile(/\.csv$/i.test(f.name) ? f.name : `${f.name.replace(/\.[a-z0-9]{1,5}$/i, '')}.csv`, pointsToCSV(f.points, j.coordDecimals ?? 3), 'text/csv'); return;
-      case 'copy': if (f) { const r = ctx.copyToPoints(f.points); ctx.toast(`Points list: ${r.added} added, ${r.replaced} updated`); } return;
+      case 'copy': if (f) { const r = ctx.copyToPoints(f.points, f.name); ctx.toast(`Points list: ${r.added} added, ${r.replaced} updated`); } return;
       case 'rename': st.renaming = st.renaming === f?.id ? '' : f?.id; again(); root.ownerDocument.getElementById('fl-name')?.select(); return;
       case 'rename-save': {
         const v = root.querySelector('#fl-name')?.value.trim();
