@@ -12,7 +12,7 @@ They are made in Blender from a script, so they can be re-rendered or a new one 
 | tool-curves | Curves | curving road with lane lines and a flagged stake |
 | tool-points | Points | prism pole on a hub |
 | tool-notes | Field notes | orange field book and pencil |
-| tool-ties | Control ties | brass survey disk in concrete, tape running off it |
+| tool-ties | Control ties | brass survey cap in a concrete collar, orange witness post, tape tying them |
 | tool-photos | Site photos | camera |
 | tool-grade | Grade and cut/fill | grade lath ("C 2.4") with flagging, blue-top hub |
 | tool-pipes | Pipe sizes and types | concrete bell pipe and green PVC pipe |

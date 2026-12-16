@@ -425,5 +425,55 @@ def pipes(s):   # concrete pipe with bell end, PVC pipe beside it
 
 FUN = {'sewer': sewer, 'level': level, 'traverse': station, 'cogo': cogo, 'curves': curves, 'points': points, 'notes': notes,
        'ties': ties, 'photos': photos, 'grade': grade, 'pipes': pipes}
+def ties2(s):   # survey monument: brass cap in a concrete collar, orange witness post, tape tying the two
+    grass = mat('gr', lin('#6f9a5a'), rough=0.95, noise=0.6, ns=14)
+    dirt = mat('dt', lin('#8a6a4c'), rough=0.95, noise=0.7, ns=10)
+    conc = mat('conc', lin('#b3b0a6'), rough=0.9, noise=0.6, ns=30)
+    brass = mat('br', lin('#e8c878'), metal=1.0, rough=0.32, noise=0.25, ns=60)
+    etch = mat('et', lin('#5a4113'), metal=0.6, rough=0.5)
+    org = mat('org', ORANGE, rough=0.35, coat=0.5); wht = mat('w', lin('#f4f4ef'), rough=0.3, coat=0.3)
+    ink = mat('ink', lin('#16181a'), rough=0.6)
+    # ground patch
+    bpy.ops.mesh.primitive_cylinder_add(vertices=64, radius=0.82, depth=0.22, location=(-0.1, 0.05, -0.13)); g = bpy.context.object
+    g.scale = (1, 0.85, 1); bpy.ops.object.transform_apply(scale=True); finish(g, grass, 0.06)
+    cyl(0.62, 0.2, (0, 0, -0.1), m=dirt, bw=0.03, v=96)                 # dug ring of dirt
+    cyl(0.5, 0.24, (0, 0, -0.06), m=conc, bw=0.04, v=96)                # concrete collar
+    # brass cap: low dome with rim
+    cyl(0.4, 0.06, (0, 0, 0.08), m=brass, bw=0.025, v=96)
+    sphere(0.36, (0, 0, 0.06), m=brass, scale=(1, 1, 0.16))
+    torus(0.37, 0.018, (0, 0, 0.11), m=brass)
+    torus(0.24, 0.01, (0, 0, 0.115), m=etch)
+    # triangle and cross-hair on the cap, centre punch
+    for k in range(3):
+        a0 = math.radians(90 + 120 * k); a1 = math.radians(90 + 120 * (k + 1)); R = 0.17
+        p0 = Vector((R * math.cos(a0), R * math.sin(a0), 0.118)); p1 = Vector((R * math.cos(a1), R * math.sin(a1), 0.118))
+        rod(p0, p1, 0.012, m=etch)
+    cube((0.3, 0.014, 0.01), (0, 0, 0.12), m=etch, bw=0)
+    cube((0.014, 0.3, 0.01), (0, 0, 0.12), m=etch, bw=0)
+    cyl(0.025, 0.02, (0, 0, 0.125), m=ink, bw=0)
+    word = 'CONTROL • POINT • '
+    for i, ch in enumerate(word):
+        if ch == ' ': continue
+        a = math.pi / 2 - i * 2 * math.pi / len(word)
+        text(ch, 0.075, (0.305 * math.cos(a), 0.305 * math.sin(a), 0.11), (0, 0, a - math.pi / 2), etch, depth=0.01)
+    # witness post (fiberglass marker) behind the cap
+    px, py = -0.62, 0.22
+    cube((0.22, 0.05, 1.0), (px, py, 0.4), m=org, bw=0.015)
+    cube((0.23, 0.052, 0.3), (px, py, 0.72), m=wht, bw=0.01)
+    for t, z in (('SURVEY', 0.78), ('MARK', 0.66)):
+        o = text(t, 0.062, (px, py - 0.028, z), (math.pi / 2, 0, 0), ink, depth=0.003)
+    cube((0.23, 0.052, 0.05), (px, py, 0.5), m=wht, bw=0.005)
+    # tape from cap to post, with tick marks, end hook on the post
+    tape = mat('tp', lin('#f2c230'), metal=0.3, rough=0.35)
+    a = Vector((0.05, -0.02, 0.13)); b = Vector((px + 0.02, py - 0.06, 0.03)); d = b - a
+    ang = math.atan2(d.y, d.x); L = Vector((d.x, d.y)).length
+    o = cube((L, 0.09, 0.008), ((a + b) / 2), rot=(0, math.atan2(-d.z, L) * 0 + math.atan2(a.z - b.z, L) * 1, ang), m=tape, bw=0)
+    for k in range(1, 9):
+        t = k / 9; q = a.lerp(b, t)
+        cube((0.012, 0.05 if k % 2 else 0.08, 0.004), (q.x, q.y, q.z + 0.006), rot=(0, 0, ang), m=ink, bw=0)
+    cube((0.03, 0.1, 0.08), (b.x + 0.0, b.y, b.z + 0.03), rot=(0, 0, ang), m=mat('hk', lin('#b9bdbf'), metal=0.9, rough=0.3), bw=0.005)
+    lights_cam(s, ortho=2.1, target=(-0.15, 0.05, 0.25), cam=(1.5, -3.4, 2.7))
+
+FUN['ties'] = ties2
 s = reset(); FUN[WHICH](s)
 s.render.filepath = OUT; bpy.ops.render.render(write_still=True)
