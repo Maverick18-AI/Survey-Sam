@@ -11,7 +11,8 @@ import { fixed, signed } from './num.js';
 import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist } from './cogo.js';
 import { PAPERS, reportPDF } from './sheet.js';
 import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
-import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, pdfName } from './reports.js';
+import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, photosReport, pdfName } from './reports.js';
+import { photosToCSV } from './photo-log.js';
 import { renderPipes } from './pipes-view.js';
 import { renderCurves, curvePdf } from './curves-view.js';
 import { renderGrade, gradePdf } from './grade-view.js';
@@ -21,7 +22,8 @@ import { makeFile, allPoints, findPoint } from './files.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
 import { initBackup, mountBackupPanel } from './backup-view.js';
 import { orderTiles, moveTile, isDefaultOrder } from './tile-order.js';
-import { getFix, cleanFix, parseLatLon, formatLatLon, accuracyText, isRough, mapsUrl, directionsUrl, GPS_NOTE } from './geo.js';
+import { getFix, cleanFix, parseLatLon, formatLatLon, accuracyText, isRough, mapsUrl, directionsUrl, sourceText, GPS_NOTE } from './geo.js';
+import { readExifFile, writeJpegGps } from './exif.js';
 
 // ---------- state ----------
 const data = store.load();
@@ -135,6 +137,7 @@ function pdfReport(kind, narrow) {
     case 'tie': return cpt2() ? [tieReport(j, cpt2(), o), pdfName('control', cpt2().name)] : null;
     case 'notes': return [notesReport(j, j.notes, o), pdfName('field_notes', date.toISOString().slice(0, 10))];
     case 'pts': return [pointsReport(j, o), pdfName('points', j.quick ? '' : j.name)];
+    case 'photos': return [photosReport(j, j.photos, o), pdfName('photo_log', j.quick ? date.toISOString().slice(0, 10) : j.name)];
     case 'curve': return curvePdf(j, ui.curves, o);
     case 'grade': return gradePdf(j, ui.grade, o);
     default: return null;
@@ -1144,9 +1147,11 @@ const has = (v) => v != null && String(v).trim() !== '';
 // ---------- GPS tags ----------
 const gpsPin = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" class="pin"><path d="M7 13s4.5-4.6 4.5-7.6a4.5 4.5 0 0 0-9 0C2.5 8.4 7 13 7 13z" fill="currentColor"/><circle cx="7" cy="5.4" r="1.7" fill="var(--surface)"/></svg>';
 const locating = new Set();
+/** Location tagging is on unless the user turned it off (photos and notes need lat/long by default). */
+const gpsOn = () => ui.gpsTag !== false;
 function gpsToggle(label, extra = '') {
-  return `<label class="gps-toggle"><input type="checkbox" id="gps-tag" ${ui.gpsTag ? 'checked' : ''}><span>${gpsPin} ${esc(label)}</span></label>
-    ${ui.gpsTag ? `<p class="hint" style="margin:0">${esc(GPS_NOTE)}${extra ? ' ' + esc(extra) : ''}</p>` : ''}`;
+  return `<label class="gps-toggle"><input type="checkbox" id="gps-tag" ${gpsOn() ? 'checked' : ''}><span>${gpsPin} ${esc(label)}</span></label>
+    ${gpsOn() ? `<p class="hint" style="margin:0">${esc(GPS_NOTE)}${extra ? ' ' + esc(extra) : ''}</p>` : ''}`;
 }
 function mapButtons(g) {
   return `<a class="btn" href="${esc(mapsUrl(g))}" target="_blank" rel="noopener">Open in Maps</a><a class="btn" href="${esc(directionsUrl(g))}" target="_blank" rel="noopener">Directions</a>`;
@@ -1157,7 +1162,7 @@ function geoLine(item) {
   const g = item.geo;
   if (!g) return '';
   const u = unit(job());
-  return `<div class="geo-line small">${gpsPin}<span class="mono">${esc(formatLatLon(g, 5))}</span> <span class="${isRough(g) ? 'warn' : 'muted'}">${esc(accuracyText(g, u))}${isRough(g) ? ' rough' : ''}</span> <a href="${esc(mapsUrl(g))}" target="_blank" rel="noopener">Map</a></div>`;
+  return `<div class="geo-line small">${gpsPin}<span class="mono">${esc(formatLatLon(g, 5))}</span> <span class="${isRough(g) ? 'warn' : 'muted'}">${esc(accuracyText(g, u))}${isRough(g) ? ' rough' : ''}</span> <span class="muted">${esc(sourceText(g))}</span> <a href="${esc(mapsUrl(g))}" target="_blank" rel="noopener">Map</a></div>`;
 }
 /** Wait for a fix and put it on each item (notes or photos). Shows progress while waiting. */
 function attachFix(fixPromise, items, what) {
@@ -1353,6 +1358,7 @@ function viewPhotos() {
   const filter = ui.photoFilter || '';
   const shown = [...j.photos].reverse().filter((ph) => !filter || (ph.tag || '').toUpperCase() === filter.toUpperCase());
   const tags = [...new Set(j.photos.map((ph) => ph.tag).filter(Boolean))];
+  const noLoc = j.photos.filter((ph) => !ph.geo && !locating.has(ph.id)).length;
   $main.innerHTML = `
   <div class="stack">
     <div><div class="eyebrow">Site photos</div><h1>Photos</h1></div>
@@ -1367,41 +1373,59 @@ function viewPhotos() {
         <label class="btn" style="flex-direction:row;font-size:1rem;color:var(--ink)">Choose photos<input id="ph-pick" type="file" accept="image/*" multiple hidden></label>
         <span class="small muted" id="ph-status"></span>
       </div>
-      ${gpsToggle('Tag photos I take with my location', 'Photos you choose from the phone are not tagged, since they may be from somewhere else.')}
+      ${gpsToggle('Tag photos I take with my location', 'Photos that already have a location saved in them (most camera photos) keep their own. A photo you choose that has none gets no location, since it may be from somewhere else; open it to add one.')}
       <p class="hint" style="margin:0">Photos are made smaller and kept on this phone so they open with no signal. Google Drive backup and backup files (on the Jobs screen) include them with your jobs.</p>
     </div>
+    ${j.photos.length ? `<div class="row"><button data-act="ph-csv">${inFrame ? 'Get' : 'Download'} photo log (CSV)</button><button data-act="pdf" data-kind="photos">Photo log PDF</button>${noLoc ? `<span class="small warn-text">${noLoc} without a location</span>` : ''}</div>` : ''}
     ${tags.length ? `<div class="row" style="gap:6px"><button class="chip" data-act="ph-filter" data-tag="" aria-pressed="${!filter}">All</button>${tags.map((t) => `<button class="chip" data-act="ph-filter" data-tag="${esc(t)}" aria-pressed="${filter.toUpperCase() === t.toUpperCase()}">${esc(t)}</button>`).join('')}</div>` : ''}
     ${shown.length ? `<div class="gallery">${shown.map((ph) => `<button class="tile" data-act="view-photo" data-id="${ph.id}">
         <img data-thumb="${ph.id}" alt="${esc(ph.caption || 'Site photo')}">
-        <span class="cap">${ph.geo ? `<span class="geo-pin" title="Has location">${gpsPin}</span>` : ''}${ph.tag ? `<b>${esc(ph.tag)}</b> ` : ''}${esc(ph.caption || '')}<br><span class="muted">${new Date(ph.time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></span>
+        <span class="cap">${ph.geo ? `<span class="geo-pin" title="Has location">${gpsPin}</span>` : ''}${ph.tag ? `<b>${esc(ph.tag)}</b> ` : ''}${esc(ph.caption || '')}<br><span class="muted">${new Date(ph.time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>${ph.geo ? `<br><span class="mono small ll">${esc(formatLatLon(ph.geo, 5))}</span>` : locating.has(ph.id) ? '<br><span class="small muted">Getting location…</span>' : '<br><span class="small warn-text">No location</span>'}</span>
       </button>`).join('')}</div>` : '<p class="muted">No photos yet. Take one or choose some from your phone.</p>'}
   </div>`;
   loadThumbs($main);
 }
 
+/** Photos taken this recently (by the time saved in them) were just taken here, so the phone's location fits them. */
+const JUST_TAKEN_MS = 10 * 60 * 1000;
+
 async function addPhotos(files, fromCamera = false) {
   const j = job();
   const status = document.getElementById('ph-status');
-  // Ask for a fix while the photo is being shrunk, so the wait overlaps.
-  const fix = fromCamera && ui.gpsTag ? getFix() : null;
-  fix?.catch(() => {});
-  const added = [];
-  let n = 0;
+  // Ask for a fix while the photo is being shrunk, so the wait overlaps. Only
+  // used for photos with no GPS of their own that were taken just now.
+  let fix = null;
+  const phoneFix = () => { if (!fix) { fix = getFix(); fix.catch(() => {}); } return fix; };
+  if (fromCamera && gpsOn()) phoneFix();
+  const added = [], needFix = [];
+  let n = 0, fromPhoto = 0;
   for (const f of files) {
     try {
       if (status) status.textContent = `Saving ${n + 1} of ${files.length}…`;
+      // Read the EXIF before shrinking: the canvas copy loses it.
+      const exif = await readExifFile(f);
       const { blob, thumb, w, h } = await photos.shrink(f);
       const id = store.uid();
       await photos.putPhoto(id, { blob, thumb });
-      const rec = { id, time: new Date(f.lastModified || Date.now()).toISOString(), tag: (ui.photoTag || '').trim(), caption: (ui.photoCap || '').trim(), w, h, name: f.name };
+      const time = (exif.taken || new Date(f.lastModified || Date.now())).toISOString();
+      const rec = { id, time, tag: (ui.photoTag || '').trim(), caption: (ui.photoCap || '').trim(), w, h, name: f.name };
+      if (exif.gps) { rec.geo = cleanFix(exif.gps, { src: 'exif', time }); fromPhoto++; }
+      else if (gpsOn() && (fromCamera || (exif.taken && Math.abs(Date.now() - exif.taken.getTime()) < JUST_TAKEN_MS))) needFix.push(rec);
       j.photos.push(rec); added.push(rec);
       n++;
     } catch (e) { toast(e.message || 'A photo could not be saved'); }
   }
   persist(true);
+  if (needFix.length) attachFix(phoneFix(), needFix, 'Photo');
   viewPhotos();
-  if (n) toast(`${n} photo${n === 1 ? '' : 's'} saved`);
-  if (fix && added.length) attachFix(fix, added, 'Photo');
+  const missing = added.length - fromPhoto - needFix.length;
+  if (n) toast(`${n} photo${n === 1 ? '' : 's'} saved${missing ? `. ${missing} had no location in ${missing === 1 ? 'it' : 'them'}: open ${missing === 1 ? 'it' : 'each'} to add one` : ''}`);
+}
+
+/** The JPEG with its lat/long written back in, so the location travels with the file. */
+async function photoWithGps(ph, blob) {
+  if (!ph.geo) return blob;
+  try { return new Blob([writeJpegGps(new Uint8Array(await blob.arrayBuffer()), ph.geo)], { type: 'image/jpeg' }); } catch { return blob; }
 }
 
 async function showPhoto(id) {
@@ -1420,7 +1444,15 @@ async function showPhoto(id) {
     </div>
     <datalist id="tag-list2">${tagNames(j).map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
     <p class="small muted" style="margin:0">${new Date(ph.time).toLocaleString()} · ${ph.w}×${ph.h}</p>
-    ${ph.geo ? `<div class="stack" style="gap:6px">${geoLine(ph)}<div class="row">${mapButtons(ph.geo)}<button class="ghost" data-nogeo>Remove location</button></div></div>` : ''}
+    <div class="stack" style="gap:6px">
+      <span class="eyebrow">Location</span>
+      ${ph.geo ? `${geoLine(ph)}<div class="row">${mapButtons(ph.geo)}</div>` : '<p class="small warn-text" style="margin:0">No location saved with this photo.</p>'}
+      <div class="row" style="gap:8px;align-items:flex-end">
+        <label style="flex:1 1 220px">Lat/long <span class="hint">Decimal or DMS</span><input id="pv-geo" value="${esc(ph.geo ? formatLatLon(ph.geo) : '')}" placeholder="40.7128, -74.0060" autocomplete="off"></label>
+        <button data-here>${gpsPin}Use my location</button>
+        ${ph.geo ? '<button class="ghost" data-nogeo>Remove</button>' : ''}
+      </div>
+    </div>
     <div class="row"><button class="primary" data-save>Save changes</button>${url && !inFrame ? '<button data-dl>Save to device</button>' : ''}<span class="spacer"></span><button class="danger" data-del>Delete photo</button></div>
   </div>`;
   document.body.appendChild(wrap);
@@ -1429,11 +1461,31 @@ async function showPhoto(id) {
     if (e.target === wrap || e.target.closest('[data-x]')) close();
     if (e.target.closest('[data-save]')) {
       ph.tag = wrap.querySelector('#pv-tag').value.trim(); ph.caption = wrap.querySelector('#pv-cap').value.trim();
+      const typed = wrap.querySelector('#pv-geo').value.trim();
+      if (!typed) delete ph.geo;
+      else if (!(ph.geo && formatLatLon(ph.geo) === typed)) {
+        const p = parseLatLon(typed);
+        if (!p) { toast('That lat/long could not be read. Try 40.7128, -74.0060'); wrap.querySelector('#pv-geo').focus(); return; }
+        if (!(ph.geo && formatLatLon(ph.geo) === formatLatLon(p))) ph.geo = cleanFix(p, { src: 'typed' });
+      }
       persist(true); close(); render(); toast('Saved');
     }
     if (e.target.closest('[data-nogeo]')) { delete ph.geo; persist(true); close(); render(); toast('Location removed'); return; }
+    if (e.target.closest('[data-here]')) {
+      const b = e.target.closest('[data-here]');
+      b.disabled = true; b.lastChild.textContent = 'Getting location…';
+      getFix().then((g) => {
+        ph.geo = g; persist(true); close(); render(); showPhoto(id);
+        toast(isRough(g) ? `Location saved, but it is rough (${accuracyText(g, unit(j))})` : 'Location saved');
+      }).catch((err) => { toast(err.message); b.disabled = false; b.lastChild.textContent = 'Use my location'; });
+      return;
+    }
     if (e.target.closest('[data-dl]')) {
-      const a = Object.assign(document.createElement('a'), { href: url, download: `${(ph.tag || 'photo').replace(/[^\w-]+/g, '_')}_${ph.time.slice(0, 10)}.jpg` });
+      // Write the lat/long into the file so it shows in Google Photos, Windows, Maps and CAD.
+      let href = url, tmp = '';
+      try { const rec = await photos.getPhoto(id); if (rec?.blob && ph.geo) href = tmp = URL.createObjectURL(await photoWithGps(ph, rec.blob)); } catch {}
+      if (tmp) setTimeout(() => URL.revokeObjectURL(tmp), 4000);
+      const a = Object.assign(document.createElement('a'), { href, download: `${(ph.tag || 'photo').replace(/[^\w-]+/g, '_')}_${ph.time.slice(0, 10)}.jpg` });
       document.body.appendChild(a); a.click(); a.remove();
     }
     if (e.target.closest('[data-del]')) {
@@ -1882,6 +1934,7 @@ $main.addEventListener('click', async (e) => {
       }).catch((e) => toast(e.message)).finally(() => { btn.disabled = false; btn.lastChild.textContent = 'Use my location'; });
       break;
     }
+    case 'ph-csv': offerFile(`${j.quick ? 'site' : j.name.replace(/[^\w-]+/g, '_')}_photo_log.csv`, photosToCSV(j.photos, unit(j)), 'text/csv'); break;
     case 'ph-filter': ui.photoFilter = btn.dataset.tag; persist(); viewPhotos(); break;
     case 'view-photo': showPhoto(btn.dataset.id); break;
     case 'cogo-tab': ui.cogoTab = btn.dataset.tab; persist(); viewCogo(); break;
@@ -1909,7 +1962,7 @@ function addNote() {
   const note = { id: store.uid(), time: new Date().toISOString(), tag: ui.noteTag || '', text };
   j.notes.push(note);
   ui.noteDraft = ''; ui.noteTag = '';
-  if (ui.gpsTag) attachFix(getFix(), [note], 'Note');
+  if (gpsOn()) attachFix(getFix(), [note], 'Note');
   persist(true); viewNotes(); toast('Note added');
 }
 const val = (id) => (document.getElementById(id)?.value ?? '').trim();
