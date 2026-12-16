@@ -18,6 +18,7 @@ import { renderGrade, gradePdf } from './grade-view.js';
 import { renderImport } from './import-view.js';
 import { renderFiles, filesIcon } from './files-view.js';
 import { makeFile, allPoints, findPoint } from './files.js';
+import { GROUPS, groupCounts, filterPoints, sourceLabel, nextPointNumber } from './points.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
 import { initBackup, mountBackupPanel } from './backup-view.js';
 import { orderTiles, moveTile, isDefaultOrder } from './tile-order.js';
@@ -222,7 +223,7 @@ function render() {
   const j = job();
   const crumbs = [];
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
-  if (v === 'import') crumbs.push(`<a href="#files">Files</a>`);
+  if (v === 'import') crumbs.push(`<a href="#files">File Explorer</a>`);
   $crumbs.innerHTML = crumbs.join('');
   ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport, files: viewFiles })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Sam` : 'Survey Sam';
@@ -287,7 +288,7 @@ function saveFile(rec) {
 function viewFiles() {
   renderFiles($main, {
     job: job(), state: filesState, save: () => persist(true), toast, offerFile,
-    copyToPoints: upsertPoints, importFile: () => go('import'),
+    copyToPoints: (pts, from) => upsertPoints(pts.map((p) => ({ ...p, src: 'file', from }))), importFile: () => go('import'),
   });
 }
 
@@ -331,17 +332,17 @@ function viewJob() {
     tool('new-sew', '', pic('sewer'), 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow'),
     tool('nav', 'cogo', pic('cogo'), 'COGO', 'Inverse, point by direction, intersections, angles, stadia'),
     tool('nav', 'curves', pic('curves'), 'Curves', 'Horizontal and vertical curves, stakeout deflections'),
-    tool('nav', 'points', pic('points'), 'Points', `${j.points.length} saved · add and list points`),
-    tool('nav', 'files', filesIcon, 'Files', `${(j.files || []).length} imported file${(j.files || []).length === 1 ? '' : 's'} · CSV and collector files`),
+    tool('nav', 'points', pic('points'), 'Points', `${j.points.length} in this job · key in, measured, COGO`),
     tool('nav', 'notes', pic('notes'), 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`),
     tool('nav', 'ties', pic('ties'), 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`),
     tool('nav', 'photos', pic('photos'), 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`),
     tool('nav', 'grade', pic('grade'), 'Grade and cut/fill', `${(j.grades || []).length} sheet${(j.grades || []).length === 1 ? '' : 's'} · stakes, offsets, lath marks`),
   ];
   // Reference sheets sit in their own section under the tools. They aren't in the tile order,
-  // so a saved order that still lists 'pipes' simply drops it (orderTiles ignores unknown keys).
+  // so a saved order that still lists 'pipes' or 'files' simply drops it (orderTiles ignores unknown keys).
   const refs = [
     tool('nav', 'pipes', pic('pipes'), 'Pipe sizes and types', 'RCP, VCP, PVC, corrugated plastic and metal, steel'),
+    tool('nav', 'files', filesIcon, 'File Explorer', `${(j.files || []).length} imported file${(j.files || []).length === 1 ? '' : 's'} · CSV and collector files`),
   ];
   const defaults = homeTiles = tools.map((t) => t.key);
   const byKey = Object.fromEntries(tools.map((t) => [t.key, t]));
@@ -1503,7 +1504,7 @@ function viewCogo() {
         `<button role="tab" aria-selected="${tab === k}" data-act="cogo-tab" data-tab="${k}">${l}</button>`).join('')}</div>
       <div class="panel stack">${body}</div>
       <datalist id="pt-list">${ptOptions(j)}</datalist>
-      <p class="hint" style="margin:0">Type a saved point number to fill its coordinates. Points come from the Points list and your imported Files.</p>
+      <p class="hint" style="margin:0">Type a saved point number to fill its coordinates. Points come from the Points list and your imported files in File Explorer.</p>
     </div>
     <div class="sticky" id="results"></div>
   </div>`;
@@ -1637,37 +1638,70 @@ function renderCogo() {
 }
 
 // ---------- points ----------
+// The job's own points: keyed in, measured (traverse, control ties), COGO, or copied
+// from a file. Imported files stay in File Explorer; tools still read both.
 function viewPoints() {
   const j = job(), cd = j.coordDecimals ?? 3;
+  const edit = ui.ptEdit != null ? j.points.find((p) => String(p.name) === String(ui.ptEdit)) : null;
+  if (ui.ptEdit != null && !edit) ui.ptEdit = null;
+  const counts = groupCounts(j.points);
+  const group = ui.ptFilter && counts[ui.ptFilter] ? ui.ptFilter : 'all';
+  const shown = filterPoints(j.points, group);
+  const v = (x) => (x === '' || x == null ? '' : esc(String(x)));
+  const chip = (k, label, n) => `<button class="chip" data-act="pt-filter" data-g="${k}" aria-pressed="${group === k}">${label} <span class="muted">${n}</span></button>`;
   $main.innerHTML = `
   <div class="stack">
-    <div class="row between"><div><div class="eyebrow">Job points</div><h1>Points</h1></div>
+    <div class="row between"><div><div class="eyebrow">${j.quick ? 'Quick work' : esc(j.name)}</div><h1>Points</h1>
+      <p class="small muted" style="margin:4px 0 0">This job's own points: keyed in, measured, or worked out in COGO.</p></div>
       <div class="row"><button data-act="pts-csv">${inFrame ? 'Get' : 'Download'} CSV</button>${j.points.length ? '<button data-act="pdf" data-kind="pts">Save PDF</button>' : ''}</div></div>
-    <div class="panel stack">
-      <h3>Add a point</h3>
-      <div class="grid3">
-        <label>Point #<input id="np-p"></label>
-        <label>Northing<input id="np-n" class="num" inputmode="decimal"></label>
-        <label>Easting<input id="np-e" class="num" inputmode="decimal"></label>
-        <label>Elevation<input id="np-z" class="num" inputmode="decimal"></label>
-        <label style="grid-column: span 2">Description<input id="np-d" autocapitalize="characters"></label>
+    <div class="panel stack" id="pt-form">
+      <h3>${edit ? `Edit point ${esc(edit.name)}` : 'Key in a point'}</h3>
+      <div class="grid3 pt-entry">
+        <label>Point #<input id="np-p" value="${edit ? v(edit.name) : esc(nextPointNumber(allPoints(j)))}" autocomplete="off" enterkeyhint="next"></label>
+        <label>Northing<input id="np-n" class="num" inputmode="decimal" value="${edit ? v(edit.n) : ''}" enterkeyhint="next"></label>
+        <label>Easting<input id="np-e" class="num" inputmode="decimal" value="${edit ? v(edit.e) : ''}" enterkeyhint="next"></label>
+        <label>Elevation<input id="np-z" class="num" inputmode="decimal" value="${edit ? v(edit.z) : ''}" enterkeyhint="next"></label>
+        <label style="grid-column: span 2">Description<input id="np-d" autocapitalize="characters" value="${edit ? v(edit.desc) : ''}" enterkeyhint="done"></label>
       </div>
-      <div class="row"><button class="primary" data-act="add-pt">Add point</button></div>
+      <div class="row">${edit
+        ? '<button class="primary" data-act="add-pt">Save changes</button><button class="ghost" data-act="pt-cancel">Cancel</button>'
+        : '<button class="primary" data-act="add-pt">Add point</button><span class="small muted">The next number fills in for you. Enter moves to the next box.</span>'}</div>
     </div>
     <div class="panel stack">
-      <h3>${j.points.length} point${j.points.length === 1 ? '' : 's'}</h3>
-      ${j.points.length ? `<div class="scroll"><table>
-        <thead><tr><th>Point</th><th class="n">Northing</th><th class="n">Easting</th><th class="n">Elev</th><th>Description</th><th></th></tr></thead>
-        <tbody>${j.points.map((p, i) => `<tr><td class="t">${esc(p.name)}</td><td class="n">${fx(p.n, cd)}</td><td class="n">${fx(p.e, cd)}</td><td class="n">${p.z === '' || p.z == null ? '' : fx(Number(p.z), cd)}</td><td class="t">${esc(p.desc)}</td>
-          <td><button class="ghost icon-btn" data-act="del-pt" data-i="${i}" aria-label="Delete point ${esc(p.name)}">✕</button></td></tr>`).join('')}</tbody>
-      </table></div>` : '<p class="muted" style="margin:0">No points yet. Add one above, save them from a traverse, or import a CSV.</p>'}
+      <h3>${j.points.length} point${j.points.length === 1 ? '' : 's'} in this job</h3>
+      ${j.points.length ? `<div class="row" style="gap:8px;flex-wrap:wrap">${chip('all', 'All', j.points.length)}${GROUPS.filter(([k]) => counts[k]).map(([k, label]) => chip(k, label, counts[k])).join('')}</div>
+      <div class="scroll"><table>
+        <thead><tr><th>Point</th><th class="n">Northing</th><th class="n">Easting</th><th class="n">Elev</th><th>Description</th><th>Source</th><th></th></tr></thead>
+        <tbody>${shown.map((p) => { const i = j.points.indexOf(p); return `<tr><td class="t">${esc(p.name)}</td><td class="n">${fx(p.n, cd)}</td><td class="n">${fx(p.e, cd)}</td><td class="n">${p.z === '' || p.z == null ? '' : fx(Number(p.z), cd)}</td><td class="t">${esc(p.desc)}</td><td class="t small muted">${esc(sourceLabel(p))}</td>
+          <td style="white-space:nowrap"><button class="ghost icon-btn" data-act="edit-pt" data-i="${i}" aria-label="Edit point ${esc(p.name)}">✎</button><button class="ghost icon-btn" data-act="del-pt" data-i="${i}" aria-label="Delete point ${esc(p.name)}">✕</button></td></tr>`; }).join('')}</tbody>
+      </table></div>` : '<p class="muted" style="margin:0">No points yet. Key one in above, save them from a traverse, control ties or COGO, or copy a file in from File Explorer.</p>'}
     </div>
-    <div class="panel stack">
-      <h3>Imported files</h3>
-      <p class="small muted" style="margin:0">CSV and data collector files are kept on their own under Files, not mixed into this list. Tools can still use their point numbers.</p>
-      <div class="row"><button class="primary" data-act="nav" data-view="files">Open Files</button><button data-act="nav" data-view="import">Import a file</button></div>
-    </div>
+    <p class="small muted" style="margin:0">Imported CSV and collector files are kept in <a href="#files">File Explorer</a>, under Reference on the Tools screen. Tools can still use their point numbers.</p>
   </div>`;
+  if (edit) document.getElementById('np-n')?.focus();
+}
+
+// Saves the Points form: a new keyed-in point, or changes to the one being edited.
+function savePointForm() {
+  const j = job();
+  const p = { name: val('np-p').trim(), n: num(val('np-n')), e: num(val('np-e')), z: val('np-z') === '' ? '' : num(val('np-z')), desc: val('np-d') };
+  if (!p.name || !Number.isFinite(p.n) || !Number.isFinite(p.e)) { toast('Point #, northing and easting are needed'); return; }
+  if (p.z !== '' && !Number.isFinite(p.z)) { toast('Elevation is not a number'); return; }
+  const was = ui.ptEdit;
+  if (was != null) {
+    // Editing: a renamed point replaces the old entry, and keeps where it came from
+    const old = j.points.findIndex((x) => String(x.name) === String(was));
+    const keep = old >= 0 ? j.points[old] : {};
+    if (old >= 0 && String(was) !== p.name) j.points.splice(old, 1);
+    upsertPoints([{ ...keep, ...p }]);
+    ui.ptEdit = null;
+    toast(`Point ${p.name} saved`);
+  } else {
+    const r = upsertPoints([{ ...p, src: 'key' }]);
+    toast(r.added ? `Point ${p.name} added` : `Point ${p.name} updated`);
+  }
+  viewPoints();
+  document.getElementById('np-n')?.focus();
 }
 
 function upsertPoints(pts) {
@@ -1751,7 +1785,7 @@ $main.addEventListener('click', async (e) => {
     case 'ask-del-trav':
       btn.outerHTML = `<span class="row"><span class="small">Delete "${esc(t.name)}"?</span><button class="primary" data-act="del-trav">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
     case 'del-trav': j.traverses = j.traverses.filter((x) => x.id !== t.id); ui.travId = null; persist(true); go('job'); break;
-    case 'save-pts': if (lastResult) { const r = upsertPoints(adjustedPoints().map((p) => ({ name: p.name, n: +p.n.toFixed(6), e: +p.e.toFixed(6), z: '', desc: `TRAV ${t.name}` }))); toast(`${r.added} added, ${r.replaced} updated`); } break;
+    case 'save-pts': if (lastResult) { const r = upsertPoints(adjustedPoints().map((p) => ({ name: p.name, n: +p.n.toFixed(6), e: +p.e.toFixed(6), z: '', desc: `TRAV ${t.name}`, src: 'trav' }))); toast(`${r.added} added, ${r.replaced} updated`); } break;
     case 'csv': if (lastResult) offerFile(`${t.name.replace(/[^\w-]+/g, '_')}.csv`, pointsToCSV(adjustedPoints(), j.coordDecimals ?? 3), 'text/csv'); break;
     case 'copy-report': copyText(reportText(), 'Report copied'); break;
     case 'print': window.print(); break;
@@ -1865,7 +1899,7 @@ $main.addEventListener('click', async (e) => {
     case 'copy-tie': copyText(tieSheetText(cpt2(), { units: unit(j), dirMode: j.dirMode, jobLine: j.quick ? '' : `Job: ${j.name}` }), 'Tie sheet copied'); break;
     case 'tie-save-pt': {
       const c = cpt2();
-      const r = upsertPoints([{ name: c.name, n: num(c.n), e: num(c.e), z: c.z === '' ? '' : num(c.z), desc: `CP ${c.mark}`.toUpperCase() }]);
+      const r = upsertPoints([{ name: c.name, n: num(c.n), e: num(c.e), z: c.z === '' ? '' : num(c.z), desc: `CP ${c.mark}`.toUpperCase(), src: 'tie' }]);
       toast(r.added ? `Point ${c.name} saved` : `Point ${c.name} updated`); break;
     }
     case 'cp-gps': {
@@ -1888,17 +1922,16 @@ $main.addEventListener('click', async (e) => {
     case 'cogo-save': {
       const name = String(ui.cogo.newP || '').trim();
       if (!name) { toast('Type a new point # first'); document.getElementById('c-newP')?.focus(); break; }
-      const r = upsertPoints([{ name, n: +btn.dataset.n, e: +btn.dataset.e, z: '', desc: 'COGO' }]);
+      const r = upsertPoints([{ name, n: +btn.dataset.n, e: +btn.dataset.e, z: '', desc: 'COGO', src: 'cogo' }]);
       toast(r.added ? `Point ${name} saved` : `Point ${name} updated`);
       const nn = parseInt(name, 10); if (Number.isFinite(nn) && String(nn) === name) { ui.cogo.newP = String(nn + 1); }
       persist(); viewCogo(); break;
     }
-    case 'add-pt': {
-      const p = { name: val('np-p'), n: num(val('np-n')), e: num(val('np-e')), z: val('np-z') === '' ? '' : num(val('np-z')), desc: val('np-d') };
-      if (!p.name || !Number.isFinite(p.n) || !Number.isFinite(p.e)) { toast('Point #, northing and easting are needed'); break; }
-      upsertPoints([p]); viewPoints(); document.getElementById('np-p')?.focus(); break;
-    }
-    case 'del-pt': j.points.splice(+btn.dataset.i, 1); persist(true); viewPoints(); break;
+    case 'add-pt': savePointForm(); break;
+    case 'edit-pt': { const p = j.points[+btn.dataset.i]; if (p) { ui.ptEdit = String(p.name); viewPoints(); window.scrollTo?.(0, 0); } break; }
+    case 'pt-cancel': ui.ptEdit = null; viewPoints(); break;
+    case 'pt-filter': ui.ptFilter = btn.dataset.g; viewPoints(); break;
+    case 'del-pt': { const p = j.points[+btn.dataset.i]; j.points.splice(+btn.dataset.i, 1); if (p && String(p.name) === String(ui.ptEdit)) ui.ptEdit = null; persist(true); viewPoints(); break; }
     case 'pts-csv': offerFile(`${j.name.replace(/[^\w-]+/g, '_')}_points.csv`, pointsToCSV(j.points, j.coordDecimals ?? 3), 'text/csv'); break;
   }
 });
@@ -2029,6 +2062,13 @@ $main.addEventListener('change', (e) => {
 // Enter moves to the next input in the course table, like a data collector
 $main.addEventListener('keydown', (e) => {
   if (e.target.id === 'note-text' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addNote(); return; }
+  if (e.key === 'Enter' && e.target.matches('.pt-entry input')) {
+    // Points form: Enter steps through the boxes and saves from the last one
+    e.preventDefault();
+    const box = [...document.querySelectorAll('.pt-entry input')], i = box.indexOf(e.target);
+    if (i < box.length - 1) box[i + 1].focus(); else savePointForm();
+    return;
+  }
   if (e.key !== 'Enter' || !e.target.matches('.entry input')) return;
   e.preventDefault();
   const all = [...document.querySelectorAll('.entry input:not([readonly])')];

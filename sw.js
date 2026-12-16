@@ -64,6 +64,7 @@ const ASSETS = [
   'js/offline.js',
   'js/pdf.js',
   'js/photos.js',
+  'js/points.js',
   'js/pipes-view.js',
   'js/pipes.js',
   'js/reports.js',
