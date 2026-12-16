@@ -305,6 +305,7 @@ details.tips { border-left: 3px solid var(--accent); padding: 4px 0 4px 10px; }
 .geo-line .warn { color: var(--warn); font-weight: 600; }
 .geo-line a { color: var(--accent-text); font-weight: 600; }
 .tile .geo-pin { float: right; }
+.tile .ll { font-family: var(--f-data); font-size: .74rem; }
 
 /* Home tile order: "Edit order" mode (js/tile-order.js) */
 .tools-head { margin-bottom: -4px; min-height: 36px; }

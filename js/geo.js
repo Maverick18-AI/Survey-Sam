@@ -12,7 +12,8 @@ const M_PER_FT = 0.3048;
 
 /**
  * A clean location record from a browser position or a plain object:
- * { lat, lon, acc (m, or null when typed), alt (m, optional), time, src: 'gps' | 'typed' }.
+ * { lat, lon, acc (m, or null when typed), alt (m, optional), time, src: 'gps' | 'typed' | 'exif' }.
+ * 'exif' is read from the photo file itself (the camera's own GPS when the picture was taken).
  * Returns null when the latitude or longitude is missing or out of range.
  */
 export function cleanFix(p, { src = 'gps', time } = {}) {
@@ -44,7 +45,13 @@ export const isRough = (g) => !!g && g.acc > ROUGH_ACC_M;
 export function geoText(g, units = 'm') {
   if (!g) return '';
   const acc = accuracyText(g, units);
-  return `${formatLatLon(g)}${acc ? ` ${acc}` : ''} (${g.src === 'typed' ? 'entered' : 'phone GPS'})`;
+  return `${formatLatLon(g)}${acc ? ` ${acc}` : ''} (${sourceText(g)})`;
+}
+
+/** Where a location came from, in words: "photo GPS", "phone GPS" or "entered". */
+export function sourceText(g) {
+  if (!g) return '';
+  return g.src === 'exif' ? 'photo GPS' : g.src === 'typed' ? 'entered' : 'phone GPS';
 }
 
 const ll = (g) => encodeURIComponent(`${fixed(g.lat, 6)},${fixed(g.lon, 6)}`);

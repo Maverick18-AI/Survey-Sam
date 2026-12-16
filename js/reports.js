@@ -8,7 +8,7 @@ import { ORDERS } from './level.js';
 import { feetInches, structureLabel, sheetSystem } from './sewer.js';
 import { tieGeometry, resolveTie, tieInverse, tieDirText } from './notes.js';
 import { fixed, signed } from './num.js';
-import { geoText, GPS_NOTE } from './geo.js';
+import { geoText, formatLatLon, accuracyText, sourceText, GPS_NOTE } from './geo.js';
 import { formatStation, GRADE_FROM } from './grade.js';
 import { formatStation as curveStation, curveOutline } from './curves.js';
 
@@ -293,6 +293,9 @@ export function tieReport(j, cp, { narrow = false, date = new Date() } = {}) {
   ] });
   if (cp.location) blocks.push({ type: 'text', text: `Location: ${cp.location}` });
   if (cp.geo) blocks.push({ type: 'text', text: `Lat/long: ${geoText(cp.geo, u)}. Approximate, for finding the point only.` });
+  const key = String(cp.name || '').trim().toUpperCase();
+  const pics = key ? (j.photos || []).filter((ph) => ph.geo && String(ph.tag || '').trim().toUpperCase() === key) : [];
+  if (pics.length) blocks.push({ type: 'text', text: `Photos: ${pics.map((ph) => `${ph.caption || ph.name || 'photo'} at ${geoText(ph.geo, u)}`).join('; ')}` });
   blocks.push({ type: 'plot', height: narrow ? 190 : 240, caption: 'Ties drawn to scale from the point; dashed = approximate direction',
     pts: [{ x: 0, y: 0, label: cp.name, mark: 'big' }, ...g.map((t) => ({ x: t.e, y: t.n, label: String(t.object || 'Object').slice(0, 24), mark: 'square' }))],
     segs: g.map((t) => ({ a: [0, 0], b: [t.e, t.n], dash: t.guessed || t.approx, label: fixed(t.distValue, 2) })) });
@@ -334,6 +337,26 @@ export function notesReport(j, entries, { date = new Date() } = {}) {
   if (!sorted.length) blocks.push({ type: 'text', text: 'No notes yet.', gray: 0.4 });
   blocks.push({ type: 'notes', min: 4, fill: true });
   return { title: 'Field notes', sub: sub(j, today(date)), footer: 'Field notes', blocks };
+}
+
+/** Photo log: every site photo with when it was taken and its lat/long. Oldest first. */
+export function photosReport(j, list, { date = new Date() } = {}) {
+  const u = unit(j);
+  const sorted = [...list].sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  const rows = sorted.map((ph, i) => {
+    const t = new Date(ph.time), g = ph.geo;
+    const when = t.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const what = [ph.tag ? `[${ph.tag}]` : '', ph.caption || '', ph.name ? `(${ph.name})` : ''].filter(Boolean).join(' ');
+    const where = g ? `${formatLatLon(g)}${accuracyText(g, u) ? ` ${accuracyText(g, u)}` : ''}\n${sourceText(g)}` : 'No location';
+    return { cells: [String(i + 1), when, what || null, where] };
+  });
+  const blocks = [];
+  if (rows.length) blocks.push({ type: 'table', title: 'Photos', cols: [{ h: '#' }, { h: 'Taken' }, { h: 'Tag / caption', wrap: true }, { h: 'Lat/long (WGS84)', wrap: true }], rows });
+  else blocks.push({ type: 'text', text: 'No photos yet.', gray: 0.4 });
+  if (sorted.some((ph) => ph.geo)) blocks.push({ type: 'text', text: `Photo GPS is read from the picture itself; phone GPS is the phone's location when the photo was added. ${GPS_NOTE}`, gray: 0.4 });
+  blocks.push({ type: 'notes', min: 3, fill: true });
+  const n = sorted.length, withLoc = sorted.filter((ph) => ph.geo).length;
+  return { title: 'Photo log', sub: sub(j, `${n} photo${n === 1 ? '' : 's'}, ${withLoc} with location`, today(date)), footer: 'Photo log', blocks };
 }
 
 /** The job's points (PNEZD). */
