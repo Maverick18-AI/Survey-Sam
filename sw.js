@@ -53,6 +53,8 @@ const ASSETS = [
   'js/files.js',
   'js/gdrive.js',
   'js/geo.js',
+  'js/weather.js',
+  'js/weather-view.js',
   'js/exif.js',
   'js/photo-log.js',
   'js/grade-view.js',

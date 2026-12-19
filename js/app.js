@@ -14,6 +14,7 @@ import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
 import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, photosReport, pdfName } from './reports.js';
 import { photosToCSV } from './photo-log.js';
 import { renderPipes } from './pipes-view.js';
+import { renderWeather, weatherIcon } from './weather-view.js';
 import { renderCurves, curvePdf } from './curves-view.js';
 import { renderGrade, gradePdf } from './grade-view.js';
 import { renderImport } from './import-view.js';
@@ -207,7 +208,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade', 'import', 'files'];
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade', 'import', 'files', 'weather'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -228,7 +229,7 @@ function render() {
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
   if (v === 'import') crumbs.push(`<a href="#files">File Explorer</a>`);
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport, files: viewFiles })[v]();
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport, files: viewFiles, weather: viewWeather })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Sam` : 'Survey Sam';
 }
 
@@ -259,6 +260,11 @@ function viewJobs() {
 // ---------- pipe reference (js/pipes-view.js) ----------
 function viewPipes() {
   renderPipes($main, { units: unit(job()), state: (ui.pipes = ui.pipes || {}), save: () => persist() });
+}
+
+// ---------- temperature and pressure for the total station (js/weather-view.js) ----------
+function viewWeather() {
+  renderWeather($main, { units: unit(job()), state: (ui.weather = ui.weather || {}), save: () => persist(), toast });
 }
 
 // ---------- grade and cut/fill staking (js/grade-view.js) ----------
@@ -345,6 +351,7 @@ function viewJob() {
   // so a saved order that still lists 'pipes' or 'files' simply drops it (orderTiles ignores unknown keys).
   const refs = [
     tool('nav', 'pipes', pic('pipes'), 'Pipe sizes and types', 'RCP, VCP, PVC, corrugated plastic and metal, steel'),
+    tool('nav', 'weather', weatherIcon, 'Temperature and pressure', 'Conditions here now for the total station, PPM'),
     tool('nav', 'files', filesIcon, 'File Explorer', `${(j.files || []).length} imported file${(j.files || []).length === 1 ? '' : 's'} · CSV and collector files`),
   ];
   const defaults = homeTiles = tools.map((t) => t.key);
