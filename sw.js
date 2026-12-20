@@ -17,6 +17,7 @@ const FONTS = 'survey-buddy-fonts-v1';
 const ASSETS = [
   './',
   'index.html',
+  'privacy.html',
   'manifest.webmanifest',
   'favicon.ico',
   'img/apple-touch-icon.png',
@@ -128,11 +129,15 @@ self.addEventListener('fetch', (event) => {
 
 async function networkFirst(req, url) {
   const cache = await caches.open(CACHE);
-  // Pages share one cache entry ('./'), whatever the hash or query.
-  const isPage = req.mode === 'navigate' || url.pathname === scopePath();
-  const key = isPage ? './' : req;
-  const fresh = fetch(isPage
-    ? new Request(url.origin + url.pathname, { cache: 'no-cache', credentials: 'same-origin' })
+  // The app's page shares one cache entry ('./'), whatever the hash or query.
+  // Other pages (privacy.html) keep their own entry, so opening one never
+  // replaces the saved app.
+  const navigate = req.mode === 'navigate';
+  const isPage = url.pathname === scopePath() || url.pathname === `${scopePath()}index.html`;
+  const pageUrl = url.origin + url.pathname;
+  const key = isPage ? './' : navigate ? pageUrl : req;
+  const fresh = fetch(isPage || navigate
+    ? new Request(pageUrl, { cache: 'no-cache', credentials: 'same-origin' })
     : new Request(req, { cache: 'no-cache' }))
     .then((res) => {
       if (res.ok && res.type === 'basic') cache.put(key, res.clone());
