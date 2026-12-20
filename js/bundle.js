@@ -11,11 +11,17 @@ const toB64 = async (blob) => {
   return btoa(s);
 };
 
+// A backup file can come from anyone, so a photo is only ever stored as an
+// image. A file that claims to be text/html (or anything else) becomes a JPEG
+// blob, so opening the photo can never run a page from this site's origin.
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif', 'image/avif'];
+export const safeImageType = (t) => (IMAGE_TYPES.includes(String(t || '').toLowerCase()) ? String(t).toLowerCase() : 'image/jpeg');
+
 export const fromB64 = (b64, type = 'image/jpeg') => {
   const s = atob(b64);
   const bytes = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
-  return new Blob([bytes], { type });
+  return new Blob([bytes], { type: safeImageType(type) });
 };
 
 /** Every photo id that a list of jobs points to. */
