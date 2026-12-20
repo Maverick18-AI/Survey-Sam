@@ -167,7 +167,7 @@ export function renderGrade($main, { job, state, save = () => {}, toast = () => 
   $main.innerHTML = `<div class="stack" id="grade-view">
     ${header}
     <div class="panel row" style="gap:10px">
-      <label style="flex:1 1 200px">Grade sheet<select id="g-pick" data-g-pick>${job.grades.map((x) => `<option value="${x.id}" ${x.id === g.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <label style="flex:1 1 200px">Grade sheet<select id="g-pick" data-g-pick>${job.grades.map((x) => `<option value="${esc(x.id)}" ${x.id === g.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
       <label style="flex:1 1 200px">Name<input id="g-name" data-gs="name" value="${esc(g.name)}"></label>
       <div class="row" style="align-self:flex-end"><button data-g="new">+ New sheet</button><span id="g-del"><button class="danger ghost" data-g="ask-del">Delete</button></span></div>
     </div>
@@ -283,7 +283,7 @@ export function renderGrade($main, { job, state, save = () => {}, toast = () => 
       if (el.dataset.gs != null) {
         const k = el.dataset.gs;
         g[k] = el.type === 'checkbox' ? el.checked : el.value; save();
-        if (k === 'name') { const o = $main.querySelector(`#g-pick option[value="${g.id}"]`); if (o) o.textContent = el.value; }
+        if (k === 'name') { const o = $main.querySelector(`#g-pick option[value="${CSS.escape(g.id)}"]`); if (o) o.textContent = el.value; }
         if (k === 'bm' || k === 'bs') { const h = $main.querySelector('#g-hi'); const v = gradeHI({ bm: g.bm, bs: g.bs }); if (h) h.placeholder = Number.isFinite(v) ? fixed(v, d) : ''; }
         results();
       }

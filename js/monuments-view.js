@@ -113,10 +113,10 @@ export function renderMonuments($main, ctx) {
   function cardHTML(x) {
     const ph = monPhotos(j, x)[0];
     const p = has(x.pt) ? ctx.findPoint(j, x.pt) : null;
-    return `<button class="card mon-card" data-m="open" data-id="${x.id}">
-      ${ph ? `<img data-thumb="${ph.id}" alt="">` : '<span class="noimg">No photo</span>'}
+    return `<button class="card mon-card" data-m="open" data-id="${esc(x.id)}">
+      ${ph ? `<img data-thumb="${esc(ph.id)}" alt="">` : '<span class="noimg">No photo</span>'}
       <span class="stack" style="gap:3px">
-        <span class="row between" style="gap:6px"><span class="title">${esc(x.name || 'Monument')}${has(x.pt) ? ` · pt ${esc(x.pt)}` : ''}</span><span class="st ${x.status}">${esc(statusLabel(x.status))}</span></span>
+        <span class="row between" style="gap:6px"><span class="title">${esc(x.name || 'Monument')}${has(x.pt) ? ` · pt ${esc(x.pt)}` : ''}</span><span class="st ${esc(x.status)}">${esc(statusLabel(x.status))}</span></span>
         <span class="small">${esc(describe(x, u))}</span>
         <span class="small muted">${p ? esc(p.desc || '') : has(x.pt) ? '<span class="warn-text">Point not found</span>' : 'No shot matched yet'}${heldText(x.held) ? ` · ${heldText(x.held)}` : ''}</span>
       </span></button>`;
@@ -206,7 +206,7 @@ export function renderMonuments($main, ctx) {
     const locating = pics.some((ph) => ctx.isLocating(ph.id));
     const val = (f) => esc(x[f] || '');
     return `
-      <div class="row between"><button class="ghost" data-m="back">‹ All monuments</button><span class="st ${x.status}">${esc(statusLabel(x.status))}</span></div>
+      <div class="row between"><button class="ghost" data-m="back">‹ All monuments</button><span class="st ${esc(x.status)}">${esc(statusLabel(x.status))}</span></div>
       <div><div class="eyebrow">Boundary notes</div><h1 id="mon-h">${esc(x.name || 'Monument')}${has(x.pt) ? ` · pt ${esc(x.pt)}` : ''}</h1></div>
       <div class="panel stack" style="gap:10px">
         <div class="grid2">
@@ -219,7 +219,7 @@ export function renderMonuments($main, ctx) {
 
       <div class="panel stack" style="gap:10px">
         <span class="eyebrow">Photos</span>
-        ${pics.length ? `<div class="strip">${pics.map((ph) => `<button data-m="photo" data-id="${ph.id}" aria-label="Open photo"><img data-thumb="${ph.id}" alt="${esc(ph.caption || 'Monument photo')}"></button>`).join('')}</div>` : ''}
+        ${pics.length ? `<div class="strip">${pics.map((ph) => `<button data-m="photo" data-id="${esc(ph.id)}" aria-label="Open photo"><img data-thumb="${esc(ph.id)}" alt="${esc(ph.caption || 'Monument photo')}"></button>`).join('')}</div>` : ''}
         <div class="row">
           <label class="btn" style="flex-direction:row;font-size:1rem;color:var(--ink)">Take photo<input id="mon-add-camera" type="file" accept="image/*" capture="environment" hidden></label>
           <label class="btn" style="flex-direction:row;font-size:1rem;color:var(--ink)">Choose photos<input id="mon-add-pick" type="file" accept="image/*" multiple hidden></label>

@@ -28,6 +28,13 @@ Angles can be typed as `45.3015` (DDD.MMSS), `45 30 15` or `45°30'15"`, and bea
 
 - **Works offline.** After the first visit, the app opens with no signal (an *Offline* tag shows in the header). `sw.js` is a service worker that asks the network first and falls back to the copy saved on the device, so with signal you always get the newest version and never need a hard refresh. If a new version is deployed while the app is open, a bar offers to reload. When you add a file under `js/` or `css/`, add it to `ASSETS` in `sw.js`; `tests/offline.test.mjs` fails until you do.
 
+## Security
+Survey Sam has no server. Jobs, points and photos stay in the browser on each device, and Drive backup goes to the signed-in person's own Google Drive (scope `drive.file`, so the app only sees files it made or that the person picked).
+- **Content security policy.** `index.html` has a CSP meta tag (GitHub Pages can't send headers). Scripts load only from this site and Google's sign-in and Drive picker hosts, with no inline script, so injected HTML can't run code. If you add a new outside service, add its host to the tag; `tests/security.test.mjs` checks the hosts the code names are allowed.
+- **Escaping.** Anything from a job, a backup file or an imported file goes into a screen through `esc()`, ids included, because a backup file from someone else can hold anything. The same test fails on `data-id="${x.id}"` without `esc()`.
+- **Restored photos** are always stored as images, whatever type the backup file claims.
+- **Public keys.** The Google client ID and API key in `js/cloud-config.js` are public values. Keep the API key restricted in Google Cloud to the Picker API and this site.
+
 ## Brand assets
 The approved brand package is in `brand/` exactly as supplied, with its own `README.txt` and `CLAUDE-INSTRUCTIONS.md`, and they are the authority for the brand: don't redraw, recolor or crop them. The app serves smaller copies from `img/`, made from them by resizing only:
 - `img/logo-480.png`, `img/logo-960.png`: the transparent logo in the header (44px tall on phones, 64px on tablets, 96px on desktop) (from `surveysam-logo-transparent.png`).

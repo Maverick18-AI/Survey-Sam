@@ -248,12 +248,12 @@ function viewJobs() {
   const list = filterJobs(all, ui.jobQ);
   const card = (x) => `
         <div class="card job-card${x.id === ui.jobId ? ' current' : ''}">
-          <button class="job-open" data-act="open-job" data-id="${x.id}">
+          <button class="job-open" data-act="open-job" data-id="${esc(x.id)}">
             <span class="row between"><span class="title">${esc(x.quick ? 'No job' : x.name)}</span>${x.id === ui.jobId ? '<span class="tag">Open now</span>' : x.example ? '<span class="tag">Example</span>' : ''}</span>
             ${x.quick ? '<span class="small muted">Work done without a job</span>' : x.example ? '<span class="small muted">Sample data to try the tools</span>' : `<span class="small muted">${esc([x.client && `No. ${x.client}`, x.clientName, x.location].filter(Boolean).join(' · ') || `Started ${new Date(x.created).toLocaleDateString()}`)}</span>`}
             <span class="small muted">${workSummary(x)}</span>
           </button>
-          ${x.quick ? '' : `<button class="ghost small-btn" data-act="edit-job" data-id="${x.id}" aria-label="Details for ${esc(x.name)}">Details</button>`}
+          ${x.quick ? '' : `<button class="ghost small-btn" data-act="edit-job" data-id="${esc(x.id)}" aria-label="Details for ${esc(x.name)}">Details</button>`}
         </div>`;
   $main.innerHTML = `
   <div class="stack">
@@ -324,7 +324,7 @@ function viewJobEdit() {
       <p class="small muted" style="margin:0">Started ${new Date(j.created).toLocaleDateString()} · ${workSummary(j, 10)}</p>
     </div>
     <div class="row">
-      ${j.id === ui.jobId ? '<a class="btn primary" href="#job">Go to tools</a>' : `<button class="primary" data-act="open-job" data-id="${j.id}">Open this job</button>`}
+      ${j.id === ui.jobId ? '<a class="btn primary" href="#job">Go to tools</a>' : `<button class="primary" data-act="open-job" data-id="${esc(j.id)}">Open this job</button>`}
       <button data-act="job-file">Save job file</button>
     </div>
     <p class="hint" style="margin:0">A job file holds this job and its photos. Open it on another phone or computer with Restore from a backup file on the Jobs screen.</p>
@@ -458,7 +458,7 @@ function viewJob() {
         <p class="sub">${j.quick ? 'No job open' : `Job <b>${esc(jobTitle(j))}</b>`}</p></div>
       <div class="row job-btns">${j.quick
         ? '<button class="primary" data-act="new-job">+ New job</button><a class="btn band-btn" href="#jobs">Open job</a>'
-        : `<a class="btn band-btn" href="#jobs">Switch</a><button class="band-btn" data-act="edit-job" data-id="${j.id}">Details</button>`}</div>
+        : `<a class="btn band-btn" href="#jobs">Switch</a><button class="band-btn" data-act="edit-job" data-id="${esc(j.id)}">Details</button>`}</div>
     </div>
     <div class="row between tools-head">
       <span class="small muted">${editTiles ? 'Drag a tile by its handle, or use the arrows. The order is saved on this device.' : ''}</span>
@@ -487,7 +487,7 @@ function viewJob() {
 
     ${work.length ? `<div class="stack">
       <h2>Recent work</h2>
-      <div class="cards">${work.map((w) => `<button class="card" data-act="${w.act}" data-id="${w.id}">
+      <div class="cards">${work.map((w) => `<button class="card" data-act="${w.act}" data-id="${esc(w.id)}">
         <span class="row between"><span class="title">${esc(w.title)}</span><span class="tag">${w.kind}</span></span>
         <span class="small muted">${esc(w.sub)}</span></button>`).join('')}</div>
     </div>` : ''}
@@ -1276,10 +1276,10 @@ function viewNotes() {
   const items = sorted.map((n) => {
     const d = new Date(n.time);
     const head = d.toDateString() !== day ? (day = d.toDateString(), `<h3 style="margin-top:8px">${d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>`) : '';
-    return `${head}<div class="note" data-id="${n.id}">
+    return `${head}<div class="note" data-id="${esc(n.id)}">
       <span class="note-time">${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
       <div class="note-body">${n.tag ? `<span class="tag">${esc(n.tag)}</span> ` : ''}<span class="note-text">${esc(n.text).replace(/\n/g, '<br>')}</span>${geoLine(n)}</div>
-      <span class="row" style="gap:4px;flex-wrap:nowrap"><button class="ghost icon-btn" data-act="edit-note" data-id="${n.id}" aria-label="Edit note">✎</button><button class="ghost icon-btn" data-act="del-note" data-id="${n.id}" aria-label="Delete note">✕</button></span>
+      <span class="row" style="gap:4px;flex-wrap:nowrap"><button class="ghost icon-btn" data-act="edit-note" data-id="${esc(n.id)}" aria-label="Edit note">✎</button><button class="ghost icon-btn" data-act="del-note" data-id="${esc(n.id)}" aria-label="Delete note">✕</button></span>
     </div>`;
   }).join('');
   $main.innerHTML = `
@@ -1303,7 +1303,7 @@ function viewTies() {
   const j = job();
   if (!cpt2() && j.ties.length) ui.tieId = j.ties[0].id;
   const cp = cpt2();
-  const list = `<div class="row" style="gap:6px">${j.ties.map((c) => `<button class="chip" data-act="open-tie" data-id="${c.id}" aria-pressed="${c.id === ui.tieId}">${esc(c.name || 'Unnamed')}</button>`).join('')}<button class="chip" data-act="new-tie">+ New point</button></div>`;
+  const list = `<div class="row" style="gap:6px">${j.ties.map((c) => `<button class="chip" data-act="open-tie" data-id="${esc(c.id)}" aria-pressed="${c.id === ui.tieId}">${esc(c.name || 'Unnamed')}</button>`).join('')}<button class="chip" data-act="new-tie">+ New point</button></div>`;
   if (!cp) {
     $main.innerHTML = `<div class="stack"><div><div class="eyebrow">Control ties</div><h1>Control ties</h1></div>${list}<p class="muted">Add a control point to record its mark, location and ties to nearby objects.</p></div>`;
     return;
@@ -1388,7 +1388,7 @@ function renderTieResults() {
     <h3>Tie sheet</h3>
     <pre class="sheet">${esc(tieSheetText(cp, { units: unit(j), dirMode: j.dirMode, jobLine: j.quick ? '' : `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}` }))}</pre>
     ${cp.geo ? `<div class="row no-print">${mapButtons(cp.geo)}</div>` : ''}
-    ${tagged.length ? `<h3>Photos</h3><div class="thumbs">${tagged.map((ph) => `<button class="thumb" data-act="view-photo" data-id="${ph.id}"><img data-thumb="${ph.id}" alt="${esc(ph.caption || 'Photo')}"></button>`).join('')}</div>` : ''}
+    ${tagged.length ? `<h3>Photos</h3><div class="thumbs">${tagged.map((ph) => `<button class="thumb" data-act="view-photo" data-id="${esc(ph.id)}"><img data-thumb="${esc(ph.id)}" alt="${esc(ph.caption || 'Photo')}"></button>`).join('')}</div>` : ''}
     <div class="row no-print">
       ${Number.isFinite(num(cp.n)) && Number.isFinite(num(cp.e)) ? '<button class="primary" data-act="tie-save-pt">Save as point</button>' : ''}
       <button data-act="nav" data-view="photos" data-tagto="${esc(cp.name)}">Add photo</button>
@@ -1470,8 +1470,8 @@ function viewPhotos() {
     </div>
     ${j.photos.length ? `<div class="row"><button data-act="ph-csv">${inFrame ? 'Get' : 'Download'} photo log (CSV)</button><button data-act="pdf" data-kind="photos">Photo log PDF</button>${noLoc ? `<span class="small warn-text">${noLoc} without a location</span>` : ''}</div>` : ''}
     ${tags.length ? `<div class="row" style="gap:6px"><button class="chip" data-act="ph-filter" data-tag="" aria-pressed="${!filter}">All</button>${tags.map((t) => `<button class="chip" data-act="ph-filter" data-tag="${esc(t)}" aria-pressed="${filter.toUpperCase() === t.toUpperCase()}">${esc(t)}</button>`).join('')}</div>` : ''}
-    ${shown.length ? `<div class="gallery">${shown.map((ph) => `<button class="tile" data-act="view-photo" data-id="${ph.id}">
-        <img data-thumb="${ph.id}" alt="${esc(ph.caption || 'Site photo')}">
+    ${shown.length ? `<div class="gallery">${shown.map((ph) => `<button class="tile" data-act="view-photo" data-id="${esc(ph.id)}">
+        <img data-thumb="${esc(ph.id)}" alt="${esc(ph.caption || 'Site photo')}">
         <span class="cap">${ph.geo ? `<span class="geo-pin" title="Has location">${gpsPin}</span>` : ''}${ph.tag ? `<b>${esc(ph.tag)}</b> ` : ''}${esc(ph.caption || '')}<br><span class="muted">${new Date(ph.time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>${ph.geo ? `<br><span class="mono small ll">${esc(formatLatLon(ph.geo, 5))}</span>` : locating.has(ph.id) ? '<br><span class="small muted">Getting location…</span>' : '<br><span class="small warn-text">No location</span>'}</span>
       </button>`).join('')}</div>` : '<p class="muted">No photos yet. Take one or choose some from your phone.</p>'}
   </div>`;
@@ -2026,7 +2026,7 @@ $main.addEventListener('click', async (e) => {
     case 'edit-note': {
       const n = j.notes.find((x) => x.id === btn.dataset.id);
       const box = btn.closest('.note');
-      box.querySelector('.note-body').innerHTML = `<textarea id="edit-${n.id}" style="min-height:70px;font-family:var(--f-body);font-size:16px">${esc(n.text)}</textarea><div class="row" style="margin-top:6px"><button class="primary" data-act="save-note" data-id="${n.id}">Save</button><button data-act="cancel">Cancel</button></div>`;
+      box.querySelector('.note-body').innerHTML = `<textarea id="edit-${esc(n.id)}" style="min-height:70px;font-family:var(--f-body);font-size:16px">${esc(n.text)}</textarea><div class="row" style="margin-top:6px"><button class="primary" data-act="save-note" data-id="${esc(n.id)}">Save</button><button data-act="cancel">Cancel</button></div>`;
       document.getElementById(`edit-${n.id}`).focus();
       break;
     }

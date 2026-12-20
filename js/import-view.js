@@ -121,7 +121,7 @@ export function renderImport($main, ctx) {
       <div class="row between"><h3>Check the columns</h3>
         ${sel('imp-format', Object.entries(FORMAT_LABELS), r.format, 'Read as')}</div>
       <div class="imp-opts">${csvOpts}${unitOpts}</div>
-      ${r.format === 'csv' ? `<div class="imp-cols" aria-label="Columns">${order.split('').map((c) => `<span>${COL_NAMES[c] || c}</span>`).join('')}</div>` : ''}
+      ${r.format === 'csv' ? `<div class="imp-cols" aria-label="Columns">${order.split('').map((c) => `<span>${esc(COL_NAMES[c] || c)}</span>`).join('')}</div>` : ''}
       ${k !== 1 ? `<p class="small muted" style="margin:0">Coordinates are converted from ${UNIT_LABELS[from]} to ${ju === 'm' ? 'meters' : UNIT_LABELS[st.foot]} (× ${fixed(k, 8)}).</p>` : ''}
       ${r.format === 'jobxml' && ju === 'ft' ? '<p class="small muted" style="margin:0">JobXML always stores meters. Pick the foot your job uses.</p>' : ''}
       ${r.format === 'csv' ? `<details><summary>First lines of the file</summary><pre class="imp-raw">${esc(st.text.split(/\r?\n/).slice(0, 6).join('\n'))}</pre></details>` : ''}
