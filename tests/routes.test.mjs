@@ -32,7 +32,7 @@ test('every route in VIEWS has a view function that exists', () => {
 // tools list and silently dropped the Files tile. Every tool screen keeps a tile.
 test('every tool screen has a home tile, and none is listed twice', () => {
   const tiles = [...app.matchAll(/tool\('(?:nav|new-[a-z]+)', '([a-z]*)'/g)].map((m) => m[1]).filter(Boolean);
-  const expected = ['cogo', 'curves', 'points', 'files', 'notes', 'ties', 'photos', 'grade', 'pipes', 'weather'];
+  const expected = ['cogo', 'curves', 'points', 'files', 'notes', 'ties', 'photos', 'grade', 'pipes', 'weather', 'monuments'];
   for (const v of expected) assert.ok(tiles.includes(v), `home has no tile for ${v}`);
   for (const a of ['new-trav', 'new-lev', 'new-sew']) assert.ok(app.includes(`tool('${a}'`), `home has no ${a} tile`);
   assert.equal(new Set(tiles).size, tiles.length, `a home tile is listed twice: ${tiles.join(', ')}`);

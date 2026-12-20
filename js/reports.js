@@ -11,6 +11,8 @@ import { fixed, signed } from './num.js';
 import { geoText, formatLatLon, accuracyText, sourceText, GPS_NOTE } from './geo.js';
 import { formatStation, GRADE_FROM } from './grade.js';
 import { formatStation as curveStation, curveOutline } from './curves.js';
+import { describe, statusLabel, heldText, monGeo, monPhotos, geoRefFor, calcOffset, offsetText } from './monuments.js';
+import { findPoint } from './files.js';
 
 const has = (v) => v != null && String(v).trim() !== '';
 const unit = (j) => (j.units === 'm' ? 'm' : 'ft');
@@ -371,6 +373,50 @@ export function pointsReport(j, { date = new Date() } = {}) {
       { type: 'notes', min: 3, fill: true },
     ],
   };
+}
+
+/**
+ * Boundary monuments: a summary table, then each monument with its shot,
+ * description, photo GPS and how far it is from the calculated position.
+ */
+export function monumentsReport(j, { narrow = false, date = new Date() } = {}) {
+  const u = unit(j), cd = j.coordDecimals ?? 3;
+  const list = j.monuments || [];
+  const blocks = [{ type: 'fields', items: [['Date', today(date)], ['Crew', '']] }];
+  if (!list.length) blocks.push({ type: 'text', text: 'No monuments yet.', gray: 0.4 });
+  else {
+    blocks.push({ type: 'table', title: 'Monuments', cols: [{ h: 'Monument' }, { h: 'Point' }, { h: 'Status' }, { h: 'Description', wrap: true }, { h: 'Held' }],
+      rows: list.map((m) => ({ cells: [m.name || '', has(m.pt) ? String(m.pt) : '', statusLabel(m.status), describe(m, u), heldText(m.held)] })) });
+  }
+  for (const m of list) {
+    const p = has(m.pt) ? findPoint(j, m.pt) : null;
+    const g = monGeo(j, m);
+    const items = [['Point', has(m.pt) ? String(m.pt) : '—'], ['Status', statusLabel(m.status)]];
+    if (p) {
+      items.push(['Northing', fx(Number(p.n), cd) ?? '—'], ['Easting', fx(Number(p.e), cd) ?? '—']);
+      if (has(p.z)) items.push(['Elevation', fx(Number(p.z), cd) ?? '—']);
+    }
+    if (heldText(m.held)) items.push(['Held', heldText(m.held)]);
+    const inner = [{ type: 'heading', text: [m.name, has(m.pt) ? `pt ${m.pt}` : ''].filter(Boolean).join(' · ') || 'Monument' },
+      { type: 'kv', items, cols: narrow ? 2 : 3 },
+      { type: 'text', text: describe(m, u) }];
+    if (p?.desc) inner.push({ type: 'text', text: `Shot description: ${p.desc}${p.file ? ` (from ${p.file})` : ''}`, gray: 0.35 });
+    const o = calcOffset(j, m, findPoint);
+    if (o) inner.push({ type: 'text', text: `From calculated position (pt ${m.calc}): ${offsetText(o, u, j.dirMode)}` });
+    if (g) {
+      const ref = geoRefFor(j, findPoint, { skip: m.id });
+      const q = ref ? ref.toGrid(g.lat, g.lon) : null;
+      const gap = q && p ? Math.hypot(Number(p.n) - q.n, Number(p.e) - q.e) : NaN;
+      inner.push({ type: 'text', text: `Photo location: ${geoText(g, u)}${Number.isFinite(gap) ? `, ${fixed(gap, 1)} ${u} from the shot` : ''}` });
+    }
+    const n = monPhotos(j, m).length;
+    if (n) inner.push({ type: 'text', text: `${n} photo${n === 1 ? '' : 's'} in the photo log, tagged ${m.name || m.pt}.`, gray: 0.4 });
+    if (has(m.notes)) inner.push({ type: 'text', text: `Notes: ${m.notes}` });
+    blocks.push({ type: 'group', blocks: inner });
+  }
+  if (list.some((m) => monGeo(j, m))) blocks.push({ type: 'text', text: GPS_NOTE, gray: 0.4 });
+  blocks.push({ type: 'notes', min: 3, fill: true });
+  return { title: 'Boundary monuments', sub: sub(j, `${list.length} monument${list.length === 1 ? '' : 's'}`, today(date)), footer: 'Boundary monuments', blocks };
 }
 
 /** A file name for the PDF, such as traverse_Boundary_loop.pdf */
