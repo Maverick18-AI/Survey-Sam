@@ -348,3 +348,10 @@ table.entry tr.tie-xy td { padding-top: 0; border-top: 0; white-space: normal; m
 .job-card.current { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent), var(--shadow); }
 .small-btn { padding: 6px 12px; font-size: .9rem; min-height: 36px; }
 .btn-link { align-self: center; padding: 8px 6px; font-weight: 600; color: var(--accent-text, var(--accent)); }
+/* Privacy policy page (privacy.html) and the small footer link on home. */
+.legal { max-width: 46rem; padding-block: 20px 48px; line-height: 1.55; }
+.legal h2 { margin-top: 1.6em; margin-bottom: .4em; }
+.legal ul { padding-left: 1.2em; }
+.legal li + li { margin-top: .4em; }
+.legal a, .site-foot a { color: var(--accent-text, var(--accent)); }
+.site-foot { text-align: center; padding: 8px 16px calc(20px + env(safe-area-inset-bottom, 0px)); }

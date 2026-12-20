@@ -273,7 +273,7 @@ function driveHTML() {
       ${on ? '<button class="ghost" data-bk="disconnect">Disconnect</button>' : ''}
     </div>
     <label class="bk-check"><input type="checkbox" id="bk-auto" ${cfg.auto ? 'checked' : ''}><span>Back up automatically after changes while connected</span></label>
-    <p class="hint" style="margin:0">Google signs you out of the app after about an hour. When that happens, tap the cloud button at the top to sign in again and back up. Backups go in the "Survey Buddy backup" folder in your Drive, one copy per device per day.</p>
+    <p class="hint" style="margin:0">Google signs you out of the app after about an hour. When that happens, tap the cloud button at the top to sign in again and back up. Backups go in the "Survey Buddy backup" folder in your Drive, one copy per device per day. The app can only see files it made. <a href="privacy.html">Privacy policy</a></p>
     ${snapList()}
     ${GOOGLE_CLIENT_ID ? '' : '<p class="small" style="margin:0"><button class="ghost" data-bk="edit-client" style="padding:0;min-height:0;border:0;text-decoration:underline">Change Google client ID</button></p>'}`;
 }
