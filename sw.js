@@ -51,6 +51,7 @@ const ASSETS = [
   'js/curves.js',
   'js/files-view.js',
   'js/files.js',
+  'js/jobs.js',
   'js/gdrive.js',
   'js/geo.js',
   'js/weather.js',

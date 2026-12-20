@@ -21,6 +21,8 @@ import { renderImport } from './import-view.js';
 import { renderFiles, filesIcon } from './files-view.js';
 import { renderMonuments, monumentsIcon } from './monuments-view.js';
 import { makeFile, allPoints, findPoint } from './files.js';
+import { startJob, hasWork, workSummary, jobTitle, sortJobs, filterJobs } from './jobs.js';
+import { makeBundle } from './bundle.js';
 import { GROUPS, groupCounts, filterPoints, sourceLabel, nextPointNumber } from './points.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
 import { initBackup, mountBackupPanel } from './backup-view.js';
@@ -44,6 +46,8 @@ const $main = document.getElementById('main');
 const $crumbs = document.getElementById('crumbs');
 
 const job = () => data.jobs.find((j) => j.id === ui.jobId);
+// The job on the Job details screen, which can be one that isn't open
+const editJob = () => data.jobs.find((j) => j.id === ui.editId && !j.quick);
 const trav = () => job()?.traverses.find((t) => t.id === ui.travId);
 const lev = () => job()?.levels?.find((l) => l.id === ui.levId);
 const sew = () => migrateSewer(job()?.sewers?.find((x) => x.id === ui.sewId));
@@ -63,7 +67,6 @@ const fx = (v, d = 3) => fixed(v, d);
 const fxs = (v, d = 3) => signed(v, d);
 const unit = (j) => (j.units === 'm' ? 'm' : 'ft');
 const dirLabel = (j) => (j.dirMode === 'azimuth' ? 'Azimuth' : 'Bearing');
-const dirHint = (j) => (j.dirMode === 'azimuth' ? 'e.g. 212.1530' : 'e.g. N45.3015E');
 const fmtDir = (j, az) => formatDirection(az, j.dirMode, j.secDecimals);
 const num = (v) => (v === '' || v == null ? NaN : Number(String(v).replace(/,/g, '')));
 
@@ -210,7 +213,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade', 'import', 'files', 'weather', 'monuments'];
+const VIEWS = ['jobs', 'newjob', 'jobedit', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade', 'import', 'files', 'weather', 'monuments'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -230,8 +233,10 @@ function render() {
   const crumbs = [];
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
   if (v === 'import') crumbs.push(`<a href="#files">File Explorer</a>`);
+  if (v === 'jobedit' || v === 'newjob') crumbs.push(`<a href="#jobs">Jobs</a>`);
+  if (v === 'jobedit' && !editJob()) v = 'jobs';
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport, files: viewFiles, weather: viewWeather, monuments: viewMonuments })[v]();
+  ({ jobs: viewJobs, newjob: viewNewJob, jobedit: viewJobEdit, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport, files: viewFiles, weather: viewWeather, monuments: viewMonuments })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Sam` : 'Survey Sam';
 }
 
@@ -239,24 +244,95 @@ function render() {
 function viewJobs() {
   const storageNote = store.canPersist() ? '' :
     `<div class="notice">This browser is not letting the app save. Your work stays only until you close the page, so save a backup file below before you leave.</div>`;
+  const all = sortJobs(data.jobs.filter((x) => !x.quick || hasWork(x) || x.id === ui.jobId));
+  const list = filterJobs(all, ui.jobQ);
+  const card = (x) => `
+        <div class="card job-card${x.id === ui.jobId ? ' current' : ''}">
+          <button class="job-open" data-act="open-job" data-id="${x.id}">
+            <span class="row between"><span class="title">${esc(x.quick ? 'No job' : x.name)}</span>${x.id === ui.jobId ? '<span class="tag">Open now</span>' : x.example ? '<span class="tag">Example</span>' : ''}</span>
+            ${x.quick ? '<span class="small muted">Work done without a job</span>' : x.example ? '<span class="small muted">Sample data to try the tools</span>' : `<span class="small muted">${esc([x.client && `No. ${x.client}`, x.clientName, x.location].filter(Boolean).join(' · ') || `Started ${new Date(x.created).toLocaleDateString()}`)}</span>`}
+            <span class="small muted">${workSummary(x)}</span>
+          </button>
+          ${x.quick ? '' : `<button class="ghost small-btn" data-act="edit-job" data-id="${x.id}" aria-label="Details for ${esc(x.name)}">Details</button>`}
+        </div>`;
   $main.innerHTML = `
   <div class="stack">
     <div class="row between">
-      <div><div class="eyebrow">Optional</div><h1>Jobs</h1><p class="small muted" style="margin:4px 0 0">Group work into jobs only if you want to. Everything else works without one.</p></div>
+      <h1>Jobs</h1>
       <button class="primary" data-act="new-job">+ New job</button>
     </div>
     ${storageNote}
-    <div class="cards">
-      ${data.jobs.map((j) => `
-        <button class="card" data-act="open-job" data-id="${j.id}">
-          <span class="row between"><span class="title">${esc(j.name)}</span>${j.example ? '<span class="tag">Example</span>' : j.quick ? '<span class="tag">Default</span>' : j.id === ui.jobId ? '<span class="tag">Open</span>' : ''}</span>
-          <span class="small muted">${j.quick ? 'Work saved without a job' : `${esc(j.client || 'No job number')} · ${new Date(j.created).toLocaleDateString()}`}</span>
-          <span class="small muted">${j.traverses.length} traverse${j.traverses.length === 1 ? '' : 's'} · ${j.points.length} point${j.points.length === 1 ? '' : 's'} · ${unit(j)} · ${j.dirMode === 'azimuth' ? 'azimuths' : 'bearings'}</span>
-        </button>`).join('') || '<p class="muted">No jobs yet. Start one with New job.</p>'}
+    ${all.length > 5 ? `<input id="job-q" type="search" placeholder="Search" aria-label="Search jobs by name, number, client or location" value="${esc(ui.jobQ || '')}" autocomplete="off">` : ''}
+    <div class="cards" id="job-list">
+      ${list.map(card).join('') || (all.length ? '<p class="muted">No job matches that search.</p>' : '<p class="muted">No jobs yet. Tap New job to start one.</p>')}
     </div>
+    ${data.jobs.some((x) => x.example) ? '<div class="row"><button class="ghost small-btn" data-act="del-example">Remove the example job</button></div>' : ''}
     <div id="backup-panel"></div>
   </div>`;
   mountBackupPanel(document.getElementById('backup-panel'));
+}
+
+// New job: one short form, then straight back to the tools with the job open.
+function viewNewJob() {
+  const d = (ui.newJob = ui.newJob || {});
+  const cur = job();
+  const from = quick && hasWork(quick) ? quick : null;
+  d.units = d.units || cur.units; d.dirMode = d.dirMode || cur.dirMode;
+  $main.innerHTML = `
+  <form class="stack job-form" id="new-job-form" style="max-width:640px" autocomplete="off">
+    <h1>New job</h1>
+    <div class="panel stack">
+      <div class="grid2">
+        <label>Job name<input id="nj-name" data-nj="name" value="${esc(d.name || '')}" enterkeyhint="next"></label>
+        <label>Job number<input id="nj-number" data-nj="number" value="${esc(d.number || '')}" enterkeyhint="next"></label>
+        <label>Client <span class="hint">optional</span><input id="nj-client" data-nj="clientName" value="${esc(d.clientName || '')}" enterkeyhint="next"></label>
+        <label>Location <span class="hint">optional</span><input id="nj-loc" data-nj="location" value="${esc(d.location || '')}" enterkeyhint="done"></label>
+      </div>
+      <div class="row" style="gap:20px">
+        <div class="stack" style="gap:4px"><span class="eyebrow">Units</span>${seg('units', d.units, [['ft', 'Feet'], ['m', 'Meters']])}</div>
+        <div class="stack" style="gap:4px"><span class="eyebrow">Directions</span>${seg('dirMode', d.dirMode, [['bearing', 'Bearings'], ['azimuth', 'Azimuths']])}</div>
+      </div>
+      ${from ? `<label class="gps-toggle"><input type="checkbox" id="nj-move" ${d.move === false ? '' : 'checked'}> Move my work without a job into it <span class="small muted">(${workSummary(from)})</span></label>` : ''}
+    </div>
+    <div class="row"><button class="primary" type="submit">Start job</button><a class="btn-link" href="#jobs">Cancel</a></div>
+  </form>`;
+  document.getElementById('nj-name').focus();
+}
+
+function createJobFromForm() {
+  const d = ui.newJob || {};
+  if (!String(d.name || '').trim() && !String(d.number || '').trim()) { toast('Type a job name or number'); document.getElementById('nj-name')?.focus(); return; }
+  const move = document.getElementById('nj-move')?.checked && hasWork(quick);
+  const nj = startJob(d, move ? quick : null);
+  data.jobs.splice(1, 0, nj); ui.jobId = nj.id; delete ui.newJob; persist(true);
+  go('job'); toast(`${jobTitle(nj)} is open`);
+}
+
+// Job details: name, number, client, location, a file of just this job, and delete.
+function viewJobEdit() {
+  const j = editJob();
+  $main.innerHTML = `
+  <div class="stack" style="max-width:640px">
+    <div><div class="eyebrow">Job details</div><h1>${esc(j.name)}</h1></div>
+    <div class="panel stack">
+      <div class="grid2">
+        <label>Job name<input id="job-name" data-job="name" value="${esc(j.name)}"></label>
+        <label>Job number<input id="job-client" data-job="client" value="${esc(j.client)}"></label>
+        <label>Client<input id="job-cname" data-job="clientName" value="${esc(j.clientName || '')}"></label>
+        <label>Location<input id="job-loc" data-job="location" value="${esc(j.location || '')}"></label>
+      </div>
+      <p class="small muted" style="margin:0">Started ${new Date(j.created).toLocaleDateString()} · ${workSummary(j, 10)}</p>
+    </div>
+    <div class="row">
+      ${j.id === ui.jobId ? '<a class="btn primary" href="#job">Go to tools</a>' : `<button class="primary" data-act="open-job" data-id="${j.id}">Open this job</button>`}
+      <button data-act="job-file">Save job file</button>
+    </div>
+    <p class="hint" style="margin:0">A job file holds this job and its photos. Open it on another phone or computer with Restore from a backup file on the Jobs screen.</p>
+    <div class="panel row between">
+      <span class="small muted">Delete this job and everything in it from this device.</span>
+      <span id="del-job"><button class="danger" data-act="ask-del-job">Delete job</button></span>
+    </div>
+  </div>`;
 }
 
 // ---------- pipe reference (js/pipes-view.js) ----------
@@ -379,7 +455,10 @@ function viewJob() {
   <div class="stack">
     <div class="home-band">
       <div><h1>Tools</h1>
-        <p class="sub">${j.quick ? 'No job selected' : `Job: <b>${esc(j.name)}</b>`} · <a href="#jobs">${j.quick ? 'Use a job' : 'Change'}</a></p></div>
+        <p class="sub">${j.quick ? 'No job open' : `Job <b>${esc(jobTitle(j))}</b>`}</p></div>
+      <div class="row job-btns">${j.quick
+        ? '<button class="primary" data-act="new-job">+ New job</button><a class="btn band-btn" href="#jobs">Open job</a>'
+        : `<a class="btn band-btn" href="#jobs">Switch</a><button class="band-btn" data-act="edit-job" data-id="${j.id}">Details</button>`}</div>
     </div>
     <div class="row between tools-head">
       <span class="small muted">${editTiles ? 'Drag a tile by its handle, or use the arrows. The order is saved on this device.' : ''}</span>
@@ -413,19 +492,6 @@ function viewJob() {
         <span class="small muted">${esc(w.sub)}</span></button>`).join('')}</div>
     </div>` : ''}
 
-    <details class="panel">
-      <summary><b>${j.quick ? 'Save this work under a job name' : 'Job name and number'}</b> <span class="small muted">optional</span></summary>
-      <div class="stack" style="margin-top:12px">
-        ${j.quick ? `<p class="small muted" style="margin:0">Give your current work a job name and number. New work after that also goes in this job until you switch.</p>` : ''}
-        <div class="grid2">
-          <label>Job name<input id="job-name" ${j.quick ? '' : 'data-job="name"'} value="${j.quick ? '' : esc(j.name)}" placeholder="e.g. Smith boundary"></label>
-          <label>Job number<input id="job-client" ${j.quick ? '' : 'data-job="client"'} value="${j.quick ? '' : esc(j.client)}" placeholder="e.g. 26-104"></label>
-        </div>
-        ${j.quick ? '<div class="row"><button class="primary" data-act="name-quick">Save as job</button></div>' : `
-        <div class="row between"><span class="small muted">Delete this job and everything in it from this device.</span>
-          <span id="del-job"><button class="danger" data-act="ask-del-job">Delete job</button></span></div>`}
-      </div>
-    </details>
   </div>`;
   if (editTiles) wireTileDrag(document.getElementById('tools'), defaults);
 }
@@ -512,17 +578,17 @@ function viewTraverse() {
           <label>Northing<input id="t-sn" class="num" inputmode="decimal" data-t="startN" value="${esc(t.startN)}"></label>
           <label>Easting<input id="t-se" class="num" inputmode="decimal" data-t="startE" value="${esc(t.startE)}"></label>
         </div>
-        ${t.method === 'interior' ? `<label>${dirLabel(j)} of first course (${esc(names[0])} to ${esc(names[1] || '2')})<input id="t-first" class="num" data-t="firstDir" value="${esc(t.firstDir)}" placeholder="${dirHint(j)}" autocapitalize="characters"></label>` : ''}
-        ${t.method === 'anglesRight' ? `<label>${dirLabel(j)} from start to backsight<input id="t-bs" class="num" data-t="bsDir" value="${esc(t.bsDir)}" placeholder="${dirHint(j)}" autocapitalize="characters"></label>` : ''}
+        ${t.method === 'interior' ? `<label>${dirLabel(j)} of first course (${esc(names[0])} to ${esc(names[1] || '2')})<input id="t-first" class="num" data-t="firstDir" value="${esc(t.firstDir)}" autocapitalize="characters"></label>` : ''}
+        ${t.method === 'anglesRight' ? `<label>${dirLabel(j)} from start to backsight<input id="t-bs" class="num" data-t="bsDir" value="${esc(t.bsDir)}" autocapitalize="characters"></label>` : ''}
         ${!isLoop ? `<div class="grid3">
-          <label>Closing point<input id="t-ename" data-t="endName" value="${esc(t.endName)}" placeholder="Known point"></label>
+          <label>Closing point<input id="t-ename" data-t="endName" value="${esc(t.endName)}"></label>
           <label>Northing<input id="t-en" class="num" inputmode="decimal" data-t="endN" value="${esc(t.endN)}"></label>
           <label>Easting<input id="t-ee" class="num" inputmode="decimal" data-t="endE" value="${esc(t.endE)}"></label>
         </div>` : ''}
-        ${t.method === 'anglesRight' && isLoop ? `<label>Closing angle at start, from last station to backsight <span class="hint">Optional. Gives the angular check.</span><input id="t-ca" class="num" inputmode="decimal" data-t="closeAngle" value="${esc(t.closeAngle)}" placeholder="e.g. 87.1520"></label>` : ''}
+        ${t.method === 'anglesRight' && isLoop ? `<label>Closing angle at start, from last station to backsight <span class="hint">Optional. Gives the angular check.</span><input id="t-ca" class="num" inputmode="decimal" data-t="closeAngle" value="${esc(t.closeAngle)}"></label>` : ''}
         ${t.method === 'anglesRight' && !isLoop ? `<div class="grid2">
-          <label>Closing angle at end point <span class="hint">Optional</span><input id="t-ca" class="num" inputmode="decimal" data-t="closeAngle" value="${esc(t.closeAngle)}" placeholder="e.g. 87.1520"></label>
-          <label>Known ${dirLabel(j).toLowerCase()} to closing foresight<input id="t-cd" class="num" data-t="closeDir" value="${esc(t.closeDir)}" placeholder="${dirHint(j)}" autocapitalize="characters"></label>
+          <label>Closing angle at end point <span class="hint">Optional</span><input id="t-ca" class="num" inputmode="decimal" data-t="closeAngle" value="${esc(t.closeAngle)}"></label>
+          <label>Known ${dirLabel(j).toLowerCase()} to closing foresight<input id="t-cd" class="num" data-t="closeDir" value="${esc(t.closeDir)}" autocapitalize="characters"></label>
         </div>` : ''}
         <p class="hint" style="margin:0">Type angles as 45.3015 for 45°30'15", or with spaces: 45 30 15. Bearings like N45.3015E.</p>
       </div>
@@ -540,8 +606,8 @@ function viewTraverse() {
                   <td class="t muted">${esc(names[i])}</td>
                   <td><input id="r${i}-to" class="w-name" data-row="${i}" data-f="to" value="${esc(lastLoop ? t.startName : r.to)}" ${lastLoop ? 'readonly title="A loop closes on the start point"' : ''}></td>
                   ${angleCol
-                    ? `<td><input id="r${i}-a" class="w-ang" inputmode="decimal" data-row="${i}" data-f="angle" value="${esc(r.angle)}" placeholder="${i === 0 && t.method === 'interior' ? 'check only' : 'DDD.MMSS'}"></td>`
-                    : `<td><input id="r${i}-d" class="w-ang" data-row="${i}" data-f="dir" value="${esc(r.dir)}" placeholder="${dirHint(j)}" autocapitalize="characters"></td>`}
+                    ? `<td><input id="r${i}-a" class="w-ang" inputmode="decimal" data-row="${i}" data-f="angle" value="${esc(r.angle)}" placeholder="${i === 0 && t.method === 'interior' ? 'check only' : ''}"></td>`
+                    : `<td><input id="r${i}-d" class="w-ang" data-row="${i}" data-f="dir" value="${esc(r.dir)}" autocapitalize="characters"></td>`}
                   <td><input id="r${i}-dist" class="w-dist" inputmode="decimal" data-row="${i}" data-f="dist" value="${esc(r.dist)}"></td>
                   <td><button class="ghost icon-btn" data-act="del-row" data-i="${i}" aria-label="Remove course ${i + 1}">✕</button></td>
                 </tr>`;
@@ -1025,15 +1091,15 @@ function viewSewer() {
             <td class="n" id="inv-${si}-${pi}">—</td>
             <td><input id="p${si}-${pi}-size" inputmode="decimal" data-st="${si}" data-p="${pi}" data-f="size" value="${esc(p.size)}" style="width:70px"></td>
             <td><select id="p${si}-${pi}-mat" data-st="${si}" data-p="${pi}" data-f="material" style="min-width:90px"><option value=""></option>${MATERIALS.map((m) => `<option ${p.material === m ? 'selected' : ''}>${m}</option>`).join('')}</select></td>
-            <td><input id="p${si}-${pi}-to" list="st-names" data-st="${si}" data-p="${pi}" data-f="to" value="${esc(p.to)}" style="width:100px" placeholder="optional"></td>
-            <td><input id="p${si}-${pi}-len" class="num" inputmode="decimal" data-st="${si}" data-p="${pi}" data-f="length" value="${esc(p.length)}" style="width:90px" placeholder="optional"></td>
+            <td><input id="p${si}-${pi}-to" list="st-names" data-st="${si}" data-p="${pi}" data-f="to" value="${esc(p.to)}" style="width:100px"></td>
+            <td><input id="p${si}-${pi}-len" class="num" inputmode="decimal" data-st="${si}" data-p="${pi}" data-f="length" value="${esc(p.length)}" style="width:90px"></td>
             <td><button class="ghost icon-btn" data-act="del-pipe" data-i="${si}" data-p="${pi}" aria-label="Remove pipe">✕</button></td>
           </tr>`).join('')}</tbody>
         </table></div>
         <div class="row between"><button data-act="add-pipe" data-i="${si}">+ Pipe</button><span class="small muted" id="st-sum-${si}"></span></div>
         <div class="grid2">
           <label>Rim elevation <span class="hint">optional</span><input id="st${si}-rim" class="num" inputmode="decimal" data-st="${si}" data-f="rim" value="${esc(st.rim)}" placeholder="${Number.isFinite(pz) ? `${pz} (point)` : ''}"></label>
-          <label>Notes<input id="st${si}-notes" data-st="${si}" data-f="notes" value="${esc(st.notes)}" placeholder="i.e. condition"></label>
+          <label>Notes<input id="st${si}-notes" data-st="${si}" data-f="notes" value="${esc(st.notes)}"></label>
         </div>
       </div>`;
       }).join('')}
@@ -1221,7 +1287,7 @@ function viewNotes() {
     <div><div class="eyebrow">Field notes</div><h1>Notes</h1></div>
     <div class="panel stack" style="gap:10px">
       <div class="row" style="gap:6px">${NOTE_CHIPS.map((c) => `<button type="button" class="chip" data-act="note-chip" data-tag="${c}" aria-pressed="${ui.noteTag === c}">${c}</button>`).join('')}</div>
-      <textarea id="note-text" placeholder="What happened? The time is added for you." style="min-height:90px;font-family:var(--f-body);font-size:16px">${esc(ui.noteDraft || '')}</textarea>
+      <textarea id="note-text" style="min-height:90px;font-family:var(--f-body);font-size:16px">${esc(ui.noteDraft || '')}</textarea>
       <div class="row between"><span class="small muted">${ui.noteTag ? `Tag: <b>${esc(ui.noteTag)}</b>` : 'Tap a button above to tag the note'}</span><button class="primary" data-act="add-note">Add note</button></div>
       ${gpsToggle('Tag new notes with my location')}
     </div>
@@ -1251,15 +1317,15 @@ function viewTies() {
         <div class="grid3">
           <label>Point #<input id="cp-name" data-cp="name" list="pt-list" value="${esc(cp.name)}"></label>
           <label style="grid-column: span 2">Mark<select id="cp-mark" data-cp="mark">${MARKS.map((m) => `<option ${cp.mark === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
-          <label>Northing<input id="cp-n" class="num" inputmode="decimal" data-cp="n" value="${esc(cp.n)}" placeholder="optional"></label>
-          <label>Easting<input id="cp-e" class="num" inputmode="decimal" data-cp="e" value="${esc(cp.e)}" placeholder="optional"></label>
-          <label>Elevation<input id="cp-z" class="num" inputmode="decimal" data-cp="z" value="${esc(cp.z)}" placeholder="optional"></label>
+          <label>Northing<input id="cp-n" class="num" inputmode="decimal" data-cp="n" value="${esc(cp.n)}"></label>
+          <label>Easting<input id="cp-e" class="num" inputmode="decimal" data-cp="e" value="${esc(cp.e)}"></label>
+          <label>Elevation<input id="cp-z" class="num" inputmode="decimal" data-cp="z" value="${esc(cp.z)}"></label>
         </div>
-        <label>Location<input id="cp-loc" data-cp="location" value="${esc(cp.location)}" placeholder="e.g. NE corner of curb inlet, 3 ft off edge of pavement"></label>
+        <label>Location<input id="cp-loc" data-cp="location" value="${esc(cp.location)}"></label>
         <datalist id="pt-list">${ptOptions(j)}</datalist>
         <p class="hint" style="margin:0">Type a saved point number to fill its coordinates.</p>
         <div class="stack" style="gap:6px">
-          <label>Lat/long <span class="hint">Phone GPS, approximate</span><input id="cp-geo" value="${esc(cp.geo ? formatLatLon(cp.geo) : '')}" placeholder="Use my location, or type 40.7128, -74.0060" autocomplete="off"></label>
+          <label>Lat/long <span class="hint">Phone GPS, approximate</span><input id="cp-geo" value="${esc(cp.geo ? formatLatLon(cp.geo) : '')}" autocomplete="off"></label>
           <div class="row" style="gap:8px"><button data-act="cp-gps">${gpsPin}Use my location</button><span class="small muted" id="cp-geo-acc">${esc(cp.geo ? accuracyText(cp.geo, unit(j)) : '')}</span></div>
         </div>
       </div>
@@ -1268,14 +1334,14 @@ function viewTies() {
         <div class="scroll"><table class="entry">
           <thead><tr><th>Object</th><th>Distance</th><th>Direction</th><th></th></tr></thead>
           <tbody>${cp.ties.map((t, i) => `<tr>
-            <td><input id="tie${i}-obj" data-tie="${i}" data-f="object" value="${esc(t.object)}" placeholder="Hydrant, pole" style="min-width:120px"></td>
+            <td><input id="tie${i}-obj" data-tie="${i}" data-f="object" value="${esc(t.object)}" style="min-width:120px"></td>
             <td><input id="tie${i}-d" class="num" style="width:78px" inputmode="decimal" data-tie="${i}" data-f="dist" value="${esc(t.dist)}"></td>
-            <td><input id="tie${i}-dir" class="num" style="width:112px" data-tie="${i}" data-f="dir" value="${esc(t.dir)}" placeholder="NE or ${dirHint(j)}" autocapitalize="characters"></td>
+            <td><input id="tie${i}-dir" class="num" style="width:112px" data-tie="${i}" data-f="dir" value="${esc(t.dir)}" autocapitalize="characters"></td>
             <td><button class="ghost icon-btn" data-act="del-tie-row" data-i="${i}" aria-label="Remove tie">✕</button></td></tr>
-            <tr class="tie-xy"><td colspan="4"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
-              <input id="tie${i}-pt" data-tie="${i}" data-f="pt" list="pt-list" value="${esc(t.pt || '')}" placeholder="Pt #" aria-label="Tie point number" style="width:64px">
-              <input id="tie${i}-n" class="num" inputmode="decimal" data-tie="${i}" data-f="n" value="${esc(t.n || '')}" placeholder="Northing" aria-label="Tie northing" style="width:104px">
-              <input id="tie${i}-e" class="num" inputmode="decimal" data-tie="${i}" data-f="e" value="${esc(t.e || '')}" placeholder="Easting" aria-label="Tie easting" style="width:104px">
+            <tr class="tie-xy"><td colspan="4"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:flex-end">
+              <label class="tie-mini">Pt #<input id="tie${i}-pt" data-tie="${i}" data-f="pt" list="pt-list" value="${esc(t.pt || '')}" style="width:64px"></label>
+              <label class="tie-mini">Northing<input id="tie${i}-n" class="num" inputmode="decimal" data-tie="${i}" data-f="n" value="${esc(t.n || '')}" style="width:104px"></label>
+              <label class="tie-mini">Easting<input id="tie${i}-e" class="num" inputmode="decimal" data-tie="${i}" data-f="e" value="${esc(t.e || '')}" style="width:104px"></label>
               <span class="small" id="tie${i}-calc" aria-live="polite" style="flex-basis:100%;white-space:normal"></span></div></td></tr>`).join('')}</tbody>
         </table></div>
         <div class="row"><button data-act="add-tie-row">+ Tie</button></div>
@@ -1304,7 +1370,7 @@ function renderTieResults() {
     const r = resolveTie(cp, t);
     const d = document.getElementById(`tie${i}-d`), dir = document.getElementById(`tie${i}-dir`), out = document.getElementById(`tie${i}-calc`);
     if (d) { d.placeholder = r.calc ? fixed(r.calc.dist, 2) : ''; d.classList.toggle('calc', !!r.calc && r.distSrc === 'computed'); }
-    if (dir) { dir.placeholder = r.calc ? fmtDir(j, r.calc.az) : `NE or ${dirHint(j)}`; dir.classList.toggle('calc', r.dirSrc === 'computed'); }
+    if (dir) { dir.placeholder = r.calc ? fmtDir(j, r.calc.az) : ''; dir.classList.toggle('calc', r.dirSrc === 'computed'); }
     if (!out) return;
     if (!r.calc) { out.className = 'small muted'; out.textContent = ''; return; }
     const chk = tieCheckText(r);
@@ -1390,8 +1456,8 @@ function viewPhotos() {
     <div><div class="eyebrow">Site photos</div><h1>Photos</h1></div>
     <div class="panel stack" style="gap:10px">
       <div class="grid2">
-        <label>Tag new photos with <span class="hint">Point, structure or control point</span><input id="ph-tag" list="tag-list" value="${esc(ui.photoTag || '')}" placeholder="optional, e.g. MH-7"></label>
-        <label>Caption for new photos<input id="ph-cap" value="${esc(ui.photoCap || '')}" placeholder="optional"></label>
+        <label>Tag new photos with <span class="hint">Point, structure or control point</span><input id="ph-tag" list="tag-list" value="${esc(ui.photoTag || '')}"></label>
+        <label>Caption for new photos<input id="ph-cap" value="${esc(ui.photoCap || '')}"></label>
       </div>
       <datalist id="tag-list">${tagNames(j).map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
       <div class="row">
@@ -1482,7 +1548,7 @@ async function showPhoto(id) {
       <span class="eyebrow">Location</span>
       ${ph.geo ? `${geoLine(ph)}<div class="row">${mapButtons(ph.geo)}</div>` : '<p class="small warn-text" style="margin:0">No location saved with this photo.</p>'}
       <div class="row" style="gap:8px;align-items:flex-end">
-        <label style="flex:1 1 220px">Lat/long <span class="hint">Decimal or DMS</span><input id="pv-geo" value="${esc(ph.geo ? formatLatLon(ph.geo) : '')}" placeholder="40.7128, -74.0060" autocomplete="off"></label>
+        <label style="flex:1 1 220px">Lat/long <span class="hint">Decimal or DMS</span><input id="pv-geo" value="${esc(ph.geo ? formatLatLon(ph.geo) : '')}" autocomplete="off"></label>
         <button data-here>${gpsPin}Use my location</button>
         ${ph.geo ? '<button class="ghost" data-nogeo>Remove</button>' : ''}
       </div>
@@ -1540,7 +1606,7 @@ function pointFields(id, label) {
   return `<div class="stack" style="gap:6px">
     <span class="eyebrow">${label}</span>
     <div class="grid3">
-      <label>Point #<input id="${id}-p" data-c="${id}P" list="pt-list" value="${esc(c[id + 'P'] || '')}" placeholder="optional"></label>
+      <label>Point #<input id="${id}-p" data-c="${id}P" list="pt-list" value="${esc(c[id + 'P'] || '')}"></label>
       <label>Northing<input id="${id}-n" class="num" inputmode="decimal" data-c="${id}N" value="${esc(c[id + 'N'] || '')}"></label>
       <label>Easting<input id="${id}-e" class="num" inputmode="decimal" data-c="${id}E" value="${esc(c[id + 'E'] || '')}"></label>
     </div></div>`;
@@ -1551,30 +1617,30 @@ function viewCogo() {
   ui.cogo = ui.cogo || {};
   const tab = ui.cogoTab || 'inverse';
   const c = ui.cogo;
-  const f = (key, label, ph = '', mode = 'decimal') => `<label>${label}<input id="c-${key}" class="num" ${mode === 'text' ? 'autocapitalize="characters"' : `inputmode="${mode}"`} data-c="${key}" value="${esc(c[key] || '')}" placeholder="${ph}"></label>`;
+  const f = (key, label, ph = '', mode = 'decimal') => `<label>${label}<input id="c-${key}" class="num" ${mode === 'text' ? 'autocapitalize="characters"' : `inputmode="${mode}"`} data-c="${key}" value="${esc(c[key] || '')}"${ph ? ` placeholder="${ph}"` : ''}></label>`;
   let body = '';
   if (tab === 'inverse') body = pointFields('a', 'From point') + pointFields('b', 'To point');
-  if (tab === 'forward') body = pointFields('a', 'From point') + `<div class="grid2">${f('dir', dirLabel(j), dirHint(j), 'text')}${f('dist', `Distance (${unit(j)})`)}</div><label>New point # <span class="hint">To save the result</span><input id="c-newP" data-c="newP" value="${esc(c.newP || '')}"></label>`;
+  if (tab === 'forward') body = pointFields('a', 'From point') + `<div class="grid2">${f('dir', dirLabel(j), '', 'text')}${f('dist', `Distance (${unit(j)})`)}</div><label>New point # <span class="hint">To save the result</span><input id="c-newP" data-c="newP" value="${esc(c.newP || '')}"></label>`;
   if (tab === 'intersect') {
     const kind = c.ix || 'dd';
     body = `<div class="row">${seg('ix', kind, [['dd', `${dirLabel(j)} – ${dirLabel(j)}`], ['rr', 'Distance – Distance'], ['dr', `${dirLabel(j)} – Distance`]])}</div>`
-      + pointFields('a', 'Point A') + `<div class="grid2">${kind === 'rr' ? f('r1', `Distance from A (${unit(j)})`) : f('d1', `${dirLabel(j)} from A`, dirHint(j), 'text')}</div>`
-      + pointFields('b', 'Point B') + `<div class="grid2">${kind === 'dd' ? f('d2', `${dirLabel(j)} from B`, dirHint(j), 'text') : f('r2', `Distance from B (${unit(j)})`)}</div>`
+      + pointFields('a', 'Point A') + `<div class="grid2">${kind === 'rr' ? f('r1', `Distance from A (${unit(j)})`) : f('d1', `${dirLabel(j)} from A`, '', 'text')}</div>`
+      + pointFields('b', 'Point B') + `<div class="grid2">${kind === 'dd' ? f('d2', `${dirLabel(j)} from B`, '', 'text') : f('r2', `Distance from B (${unit(j)})`)}</div>`
       + `<label>New point # <span class="hint">To save the result</span><input id="c-newP" data-c="newP" value="${esc(c.newP || '')}"></label>`;
   }
   if (tab === 'convert') {
     const cv = c.cv || 'brg';
     body = `<div class="row">${seg('cv', cv, [['brg', 'Bearing ↔ Azimuth'], ['ang', 'Angle formats']])}</div>`
       + (cv === 'brg'
-        ? `${f('brg', 'Bearing or azimuth', 'N45.3015E, S 30 15 00 W or 225.3015', 'text')}
+        ? `${f('brg', 'Bearing or azimuth', '', 'text')}
           <p class="hint" style="margin:0">Type a bearing (starts with N or S) to get the azimuth, or an azimuth (0 to 360) to get the bearing. Angles go in like the rest of the app: 45.3015, 45 30 15 or 45°30'15". Due directions work too: N, E, S, W or DUE EAST.</p>`
-        : f('ang', 'Angle or direction', '45.3015, 45 30 15, 45.5d or N45.3015E', 'text'));
+        : f('ang', 'Angle or direction', '', 'text'));
   }
   if (tab === 'stadia') {
     const ak = c.sak || 'level';
-    body = `<div class="grid3">${f('sT', `Top hair (${unit(j)})`)}${f('sM', 'Middle hair', 'optional')}${f('sB', `Bottom hair (${unit(j)})`)}</div>
+    body = `<div class="grid3">${f('sT', `Top hair (${unit(j)})`)}${f('sM', 'Middle hair')}${f('sB', `Bottom hair (${unit(j)})`)}</div>
       <div class="row">${seg('sak', ak, [['level', 'Level sight'], ['vertical', 'Vertical angle'], ['zenith', 'Zenith angle']])}</div>
-      ${ak === 'level' ? '' : `<div class="grid2">${f('sA', ak === 'zenith' ? 'Zenith angle' : 'Vertical angle (+ up, − down)', ak === 'zenith' ? '93.1500 or 93 15 00' : '-3.1500 or -3 15 00', 'text')}</div>`}
+      ${ak === 'level' ? '' : `<div class="grid2">${f('sA', ak === 'zenith' ? 'Zenith angle' : 'Vertical angle (+ up, − down)', '', 'text')}</div>`}
       <div class="grid2">${f('sK', 'Stadia factor K', String(STADIA_DEFAULTS.K))}${f('sC', `Stadia constant C (${unit(j)})`, String(STADIA_DEFAULTS.C))}</div>
       <details${c.sZ || c.sHI ? ' open' : ''}><summary class="small"><b>Elevation of the rod point</b> <span class="hint">optional</span></summary>
         <div class="grid2" style="margin-top:8px">${f('sZ', `Instrument station elevation (${unit(j)})`)}${f('sHI', `Instrument height (${unit(j)})`, 'height of the instrument above the station')}</div></details>
@@ -1804,11 +1870,12 @@ function upsertPoints(pts) {
 $main.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-act], button[data-seg]');
   if (!btn) return;
-  const j = job(), t = trav();
+  const j = ui.view === 'jobedit' ? editJob() : job(), t = trav();
 
   if (btn.dataset.seg) {
     const name = btn.dataset.seg, val = btn.dataset.val;
     if (ui.view === 'job') { j[name] = val; persist(true); viewJob(); return; }
+    if (ui.view === 'newjob') { ui.newJob[name] = val; persist(); viewNewJob(); return; }
     if (ui.view === 'traverse') {
       t[name] = val;
       if (name === 'kind' && val === 'connecting' && t.method === 'interior') t.method = 'anglesRight';
@@ -1820,21 +1887,23 @@ $main.addEventListener('click', async (e) => {
   }
 
   switch (btn.dataset.act) {
-    case 'name-quick': {
-      // Move everything in the default workspace into a new named job
-      const name = val('job-name'), num2 = val('job-client');
-      if (!name && !num2) { toast('Type a job name or number'); document.getElementById('job-name')?.focus(); break; }
-      const nj = store.newJob(name || num2);
-      nj.client = name ? num2 : '';
-      for (const k of ['units', 'dirMode', 'secDecimals', 'coordDecimals', 'points', 'traverses', 'levels', 'sewers', 'notes', 'ties', 'photos']) nj[k] = quick[k];
-      for (const k of ['points', 'traverses', 'levels', 'sewers', 'notes', 'ties', 'photos']) quick[k] = [];
-      data.jobs.splice(1, 0, nj); ui.jobId = nj.id; persist(true); viewJob(); toast(`Saved as ${nj.name}`); break;
+    case 'new-job': ui.newJob = {}; go('newjob'); break;
+    case 'edit-job': ui.editId = btn.dataset.id; go('jobedit'); break;
+    case 'del-example': {
+      for (const x of data.jobs.filter((y) => y.example)) x.photos.forEach((ph) => photos.deletePhoto(ph.id).catch(() => {}));
+      data.jobs = data.jobs.filter((y) => !y.example); if (!job()) ui.jobId = quick.id;
+      persist(true); viewJobs(); toast('Example job removed'); break;
     }
-    case 'new-job': {
-      const nj = store.newJob(`Job ${data.jobs.filter((x) => !x.example && !x.quick).length + 1}`);
-      data.jobs.splice(1, 0, nj); ui.jobId = nj.id; persist(true); go('job'); break;
+    case 'job-file': {
+      const name = `${jobTitle(j).replace(/[^\w-]+/g, '_')}.json`;
+      try {
+        const { text, missing } = await makeBundle([j], photos.getPhoto);
+        offerFile(name, text, 'application/json');
+        if (missing) toast(`${missing} photo${missing === 1 ? ' was' : 's were'} not on this device, so not in the file`);
+      } catch (err) { toast(err.message || 'The job file could not be made'); }
+      break;
     }
-    case 'open-job': ui.jobId = btn.dataset.id; go('job'); break;
+    case 'open-job': { ui.jobId = btn.dataset.id; const oj = job(); if (oj) oj.used = new Date().toISOString(); persist(true); go('job'); break; }
     case 'tiles-edit': editTiles = true; viewJob(); break;
     case 'tiles-done': editTiles = false; viewJob(); break;
     case 'tiles-reset': delete ui.tileOrder; persist(true); viewJob(); toast('Tools back in the default order'); break;
@@ -1854,7 +1923,7 @@ $main.addEventListener('click', async (e) => {
     case 'open-trav': ui.travId = btn.dataset.id; go('traverse'); break;
     case 'ask-del-job':
       document.getElementById('del-job').innerHTML = `<span class="row"><span class="small">Delete "${esc(j.name)}"?</span><button class="primary" data-act="del-job">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
-    case 'del-job': j.photos.forEach((ph) => photos.deletePhoto(ph.id).catch(() => {})); data.jobs = data.jobs.filter((x) => x.id !== j.id); ui.jobId = quick.id; persist(true); go('job'); break;
+    case 'del-job': j.photos.forEach((ph) => photos.deletePhoto(ph.id).catch(() => {})); data.jobs = data.jobs.filter((x) => x.id !== j.id); if (!job()) ui.jobId = quick.id; persist(true); go('jobs'); toast('Job deleted'); break;
     case 'cancel': render(); break;
     case 'add-row': {
       const last = t.rows[t.rows.length - 1];
@@ -2036,9 +2105,15 @@ const val = (id) => (document.getElementById(id)?.value ?? '').trim();
 $main.addEventListener('input', (e) => {
   const el = e.target;
   const j = job(), t = trav();
+  if (el.dataset.nj) { (ui.newJob = ui.newJob || {})[el.dataset.nj] = el.value; persist(); return; }
+  if (el.id === 'job-q') {
+    ui.jobQ = el.value; const pos = el.selectionStart; viewJobs();
+    const q = document.getElementById('job-q'); q.focus(); q.setSelectionRange(pos, pos); return;
+  }
   if (el.dataset.job) {
     const k = el.dataset.job;
-    j[k] = el.tagName === 'SELECT' ? Number(el.value) : el.value;
+    const jj = ui.view === 'jobedit' ? editJob() : j;
+    jj[k] = el.tagName === 'SELECT' ? Number(el.value) : el.value;
     persist();
     if (el.tagName === 'SELECT') viewJob();
     return;
@@ -2148,6 +2223,13 @@ $main.addEventListener('change', (e) => {
 // Enter moves to the next input in the course table, like a data collector
 $main.addEventListener('keydown', (e) => {
   if (e.target.id === 'note-text' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addNote(); return; }
+  if (e.key === 'Enter' && e.target.matches('#new-job-form input[data-nj]')) {
+    // New job form: Enter steps through the boxes; Start job from the last one
+    e.preventDefault();
+    const box = [...document.querySelectorAll('#new-job-form input[data-nj]')], i = box.indexOf(e.target);
+    if (i < box.length - 1) box[i + 1].focus(); else createJobFromForm();
+    return;
+  }
   if (e.key === 'Enter' && e.target.matches('.pt-entry input')) {
     // Points form: Enter steps through the boxes and saves from the last one
     e.preventDefault();
@@ -2162,6 +2244,9 @@ $main.addEventListener('keydown', (e) => {
   if (i >= 0 && i < all.length - 1) all[i + 1].focus();
   else document.querySelector('[data-act="add-row"], [data-act="add-lrow"]')?.click();
 });
+
+// New job form: Start job (or Enter in the last box) creates it; Enter in other boxes moves on.
+$main.addEventListener('submit', (e) => { if (e.target.id === 'new-job-form') { e.preventDefault(); createJobFromForm(); } });
 
 initBackup({ data, save: () => persist(true), toast, offerFile });
 render();

@@ -110,7 +110,7 @@ export function renderImport($main, ctx) {
       </details>
       <details ${st.text && !st.name ? 'open' : ''}><summary>Paste text instead</summary>
         <div class="stack" style="margin-top:8px">
-          <textarea id="imp-paste" placeholder="101,5000.000,5000.000,100.25,IP FND">${st.name ? '' : esc(st.text)}</textarea>
+          <textarea id="imp-paste">${st.name ? '' : esc(st.text)}</textarea>
           <div class="row"><button data-imp="paste">Read pasted text</button></div>
         </div>
       </details>

@@ -56,7 +56,7 @@ function listHTML(j, st) {
     <div class="row between"><div><div class="eyebrow">${j.quick ? 'Quick work' : esc(j.name)}</div><h1>File Explorer</h1>
       <p class="small muted" style="margin:4px 0 0">Each imported file is kept on its own. Tools can use any point number in these files.</p></div>
       <button class="primary" data-fl="import">+ Import a file</button></div>
-    ${all.length > 4 ? `<input id="fl-search" type="search" placeholder="Search files, point numbers or descriptions" value="${esc(st.q || '')}" autocomplete="off">` : ''}
+    ${all.length > 4 ? `<input id="fl-search" type="search" placeholder="Search" aria-label="Search files, point numbers or descriptions" value="${esc(st.q || '')}" autocomplete="off">` : ''}
     <div class="fl-list">
       ${shown.map((f) => `
         <button class="card fl-item" data-fl="open" data-id="${esc(f.id)}">

@@ -189,7 +189,7 @@ export function renderCurves($main, { job, state, save = () => {} }) {
   const dirWord = j.dirMode === 'azimuth' ? 'azimuth' : 'bearing';
   const f = (path, label, ph = '', mode = 'decimal', hint = '') => {
     const [g, k] = path.split('.');
-    return `<label>${label}${hint ? ` <span class="hint">${hint}</span>` : ''}<input class="num" ${mode === 'text' ? 'autocapitalize="characters"' : `inputmode="${mode}"`} data-cv="${path}" value="${esc(st[g][k] ?? '')}" placeholder="${esc(ph)}"></label>`;
+    return `<label>${label}${hint ? ` <span class="hint">${hint}</span>` : ''}<input class="num" ${mode === 'text' ? 'autocapitalize="characters"' : `inputmode="${mode}"`} data-cv="${path}" value="${esc(st[g][k] ?? '')}"></label>`;
   };
   const seg = (path, options) => {
     const [g, k] = path.split('.');

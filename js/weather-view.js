@@ -99,12 +99,12 @@ export function renderWeather($main, { units = 'ft', state, save = () => {}, toa
       <div class="row between" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">Work it out</h2>
         ${L ? '<button class="ghost" data-wx="fill">Fill from lookup</button>' : ''}</div>
       <div class="wx-in">
-        <label>Temperature<span class="wx-pair"><input inputmode="decimal" data-wf="t" value="${esc(f.t ?? '')}" placeholder="${f.tu === 'F' ? 'e.g. 68' : 'e.g. 20'}">
+        <label>Temperature<span class="wx-pair"><input inputmode="decimal" data-wf="t" value="${esc(f.t ?? '')}">
           <select data-wf="tu" aria-label="Temperature unit"><option value="F" ${f.tu === 'F' ? 'selected' : ''}>°F</option><option value="C" ${f.tu === 'C' ? 'selected' : ''}>°C</option></select></span></label>
-        <label>Pressure<span class="wx-pair"><input inputmode="decimal" data-wf="p" value="${esc(f.p ?? '')}" placeholder="${f.pu === 'inHg' ? 'e.g. 29.92' : f.pu === 'mmHg' ? 'e.g. 760' : 'e.g. 1013'}">
+        <label>Pressure<span class="wx-pair"><input inputmode="decimal" data-wf="p" value="${esc(f.p ?? '')}">
           <select data-wf="pu" aria-label="Pressure unit">${['inHg', 'hPa', 'mmHg'].map((u) => `<option value="${u}" ${f.pu === u ? 'selected' : ''}>${u === 'hPa' ? 'hPa / mbar' : u}</option>`).join('')}</select></span></label>
         <label>Pressure is<select data-wf="kind"><option value="station" ${f.kind === 'station' ? 'selected' : ''}>On site (barometer)</option><option value="sea" ${f.kind === 'sea' ? 'selected' : ''}>Sea level (weather app)</option></select></label>
-        ${f.kind === 'sea' ? `<label>Elevation here (${imperial ? 'ft' : 'm'})<input inputmode="decimal" data-wf="elev" value="${esc(f.elev ?? '')}" placeholder="${imperial ? 'e.g. 850' : 'e.g. 260'}"></label>` : ''}
+        ${f.kind === 'sea' ? `<label>Elevation here (${imperial ? 'ft' : 'm'})<input inputmode="decimal" data-wf="elev" value="${esc(f.elev ?? '')}"></label>` : ''}
         <label>Humidity (%)<input inputmode="decimal" data-wf="rh" value="${esc(f.rh ?? '')}" placeholder="60"></label>
       </div>
       <div id="wx-out"></div>
