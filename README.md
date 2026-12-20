@@ -16,6 +16,7 @@ A web app for survey field work that runs on a phone or PC. There's no build ste
   - Leica GSI-8 and GSI-16: points from words 81/82/83, and digital level readings (331/332/333) as a level run with its length from the sight distances.
   Parsers are in `js/collector.js` with sample files in `tests/samples/`.
 
+- **Boundary notes.** One record per monument: take a photo (or several), tap in what it is (found, set, reset, not found or destroyed; type, size, cap, color, stamping, above or below grade, condition, held or not) and get a plat-ready sentence. The photo's lat/long is turned into state plane coordinates (all 122 NAD83 zones, in `js/spcs.js`, checked against PROJ) and the closest shots in Points or an imported CSV are offered, monument codes first; a clear winner is picked automatically. "Find my zone" works out the zone from the photos. Jobs on local coordinates are fitted from one or two monuments matched by hand. It also shows the offset from a calculated corner, lists shots near where you stand with directions, and exports CSV and PDF.
 - **Save PDF.** Traverses, level runs, sewer measure downs, control ties, field notes and the points list each have a Save PDF button. Pick the paper:
   - Letter (8½ × 11 in).
   - Field book page (4⅞ × 7¼ in), sized to fit inside an engineer's field book.

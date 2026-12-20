@@ -11,7 +11,7 @@ import { fixed, signed } from './num.js';
 import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist } from './cogo.js';
 import { PAPERS, reportPDF } from './sheet.js';
 import { leastSquaresTraverse, LSQ_DEFAULTS } from './lsq.js';
-import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, photosReport, pdfName } from './reports.js';
+import { traverseReport, levelReport, sewerReport, tieReport, notesReport, pointsReport, photosReport, monumentsReport, pdfName } from './reports.js';
 import { photosToCSV } from './photo-log.js';
 import { renderPipes } from './pipes-view.js';
 import { renderWeather, weatherIcon } from './weather-view.js';
@@ -19,6 +19,7 @@ import { renderCurves, curvePdf } from './curves-view.js';
 import { renderGrade, gradePdf } from './grade-view.js';
 import { renderImport } from './import-view.js';
 import { renderFiles, filesIcon } from './files-view.js';
+import { renderMonuments, monumentsIcon } from './monuments-view.js';
 import { makeFile, allPoints, findPoint } from './files.js';
 import { GROUPS, groupCounts, filterPoints, sourceLabel, nextPointNumber } from './points.js';
 import { stadia, stadiaElevation, StadiaError, STADIA_TIPS, STADIA_DEFAULTS } from './stadia.js';
@@ -48,7 +49,7 @@ const lev = () => job()?.levels?.find((l) => l.id === ui.levId);
 const sew = () => migrateSewer(job()?.sewers?.find((x) => x.id === ui.sewId));
 const cpt2 = () => job()?.ties?.find((x) => x.id === ui.tieId);
 // Jobs saved before level runs existed
-data.jobs.forEach((j) => { if (!Array.isArray(j.levels)) j.levels = []; if (!Array.isArray(j.sewers)) j.sewers = []; j.sewers.forEach(migrateSewer); for (const k of ['notes', 'ties', 'photos']) if (!Array.isArray(j[k])) j[k] = []; });
+data.jobs.forEach((j) => { if (!Array.isArray(j.levels)) j.levels = []; if (!Array.isArray(j.sewers)) j.sewers = []; j.sewers.forEach(migrateSewer); for (const k of ['notes', 'ties', 'photos', 'monuments']) if (!Array.isArray(j[k])) j[k] = []; });
 
 let saveTimer = null;
 function persist(now = false) {
@@ -140,6 +141,7 @@ function pdfReport(kind, narrow) {
     case 'notes': return [notesReport(j, j.notes, o), pdfName('field_notes', date.toISOString().slice(0, 10))];
     case 'pts': return [pointsReport(j, o), pdfName('points', j.quick ? '' : j.name)];
     case 'photos': return [photosReport(j, j.photos, o), pdfName('photo_log', j.quick ? date.toISOString().slice(0, 10) : j.name)];
+    case 'mon': return (j.monuments || []).length ? [monumentsReport(j, o), pdfName('monuments', j.quick ? date.toISOString().slice(0, 10) : j.name)] : null;
     case 'curve': return curvePdf(j, ui.curves, o);
     case 'grade': return gradePdf(j, ui.grade, o);
     default: return null;
@@ -208,7 +210,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade', 'import', 'files', 'weather'];
+const VIEWS = ['jobs', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade', 'import', 'files', 'weather', 'monuments'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -229,7 +231,7 @@ function render() {
   if (v !== 'job') crumbs.push(`<a href="#job">Tools</a>`);
   if (v === 'import') crumbs.push(`<a href="#files">File Explorer</a>`);
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport, files: viewFiles, weather: viewWeather })[v]();
+  ({ jobs: viewJobs, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport, files: viewFiles, weather: viewWeather, monuments: viewMonuments })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Sam` : 'Survey Sam';
 }
 
@@ -301,6 +303,21 @@ function viewFiles() {
   });
 }
 
+// ---------- boundary monument notes (js/monuments-view.js) ----------
+function viewMonuments() {
+  renderMonuments($main, {
+    job: job(), state: ui, save: (now) => persist(now), toast, offerFile, inFrame,
+    openPdf: () => openPdfDialog('mon'),
+    addPhotos: async (files, o) => {
+      const r = await savePhotoFiles(files, o);
+      const missing = r.added.length - r.fromPhoto - r.needFix;
+      if (missing) toast(`${missing === 1 ? 'That photo has' : `${missing} photos have`} no location in ${missing === 1 ? 'it' : 'them'}. Use your location or type it.`);
+      return r.added;
+    },
+    showPhoto, loadThumbs, isLocating: (id) => locating.has(id), getFix, findPoint, allPoints,
+  });
+}
+
 // ---------- curves (js/curves-view.js) ----------
 function viewCurves() {
   renderCurves($main, { job: job(), state: (ui.curves = ui.curves || {}), save: () => persist() });
@@ -344,6 +361,7 @@ function viewJob() {
     tool('nav', 'points', pic('points'), 'Points', `${j.points.length} in this job · key in, measured, COGO`),
     tool('nav', 'notes', pic('notes'), 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`),
     tool('nav', 'ties', pic('ties'), 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`),
+    tool('nav', 'monuments', monumentsIcon, 'Boundary notes', `${(j.monuments || []).length} monument${(j.monuments || []).length === 1 ? '' : 's'} · photo, description, matched shot`),
     tool('nav', 'photos', pic('photos'), 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`),
     tool('nav', 'grade', pic('grade'), 'Grade and cut/fill', `${(j.grades || []).length} sheet${(j.grades || []).length === 1 ? '' : 's'} · stakes, offsets, lath marks`),
   ];
@@ -1175,7 +1193,7 @@ function geoLine(item) {
 /** Wait for a fix and put it on each item (notes or photos). Shows progress while waiting. */
 function attachFix(fixPromise, items, what) {
   items.forEach((it) => locating.add(it.id));
-  const redraw = () => { if (ui.view === 'notes') viewNotes(); else if (ui.view === 'photos') viewPhotos(); };
+  const redraw = () => { if (ui.view === 'notes') viewNotes(); else if (ui.view === 'photos') viewPhotos(); else if (ui.view === 'monuments') viewMonuments(); };
   fixPromise.then((g) => {
     items.forEach((it) => { it.geo = g; });
     persist(true);
@@ -1398,36 +1416,44 @@ function viewPhotos() {
 const JUST_TAKEN_MS = 10 * 60 * 1000;
 
 async function addPhotos(files, fromCamera = false) {
+  const r = await savePhotoFiles(files, { fromCamera, tag: (ui.photoTag || '').trim(), caption: (ui.photoCap || '').trim(), status: document.getElementById('ph-status') });
+  viewPhotos();
+  const missing = r.added.length - r.fromPhoto - r.needFix;
+  if (r.added.length) toast(`${r.added.length} photo${r.added.length === 1 ? '' : 's'} saved${missing ? `. ${missing} had no location in ${missing === 1 ? 'it' : 'them'}: open ${missing === 1 ? 'it' : 'each'} to add one` : ''}`);
+}
+
+/**
+ * Save picked or camera photos to the job's Site photos: read their GPS from the
+ * file, shrink them, and ask the phone for a fix for ones just taken with none.
+ * Returns { added (photo records), fromPhoto, needFix }. Boundary notes uses it too.
+ */
+async function savePhotoFiles(files, { fromCamera = false, tag = '', caption = '', status = null } = {}) {
   const j = job();
-  const status = document.getElementById('ph-status');
   // Ask for a fix while the photo is being shrunk, so the wait overlaps. Only
   // used for photos with no GPS of their own that were taken just now.
   let fix = null;
   const phoneFix = () => { if (!fix) { fix = getFix(); fix.catch(() => {}); } return fix; };
   if (fromCamera && gpsOn()) phoneFix();
   const added = [], needFix = [];
-  let n = 0, fromPhoto = 0;
+  let fromPhoto = 0;
   for (const f of files) {
     try {
-      if (status) status.textContent = `Saving ${n + 1} of ${files.length}…`;
+      if (status) status.textContent = `Saving ${added.length + 1} of ${files.length}…`;
       // Read the EXIF before shrinking: the canvas copy loses it.
       const exif = await readExifFile(f);
       const { blob, thumb, w, h } = await photos.shrink(f);
       const id = store.uid();
       await photos.putPhoto(id, { blob, thumb });
       const time = (exif.taken || new Date(f.lastModified || Date.now())).toISOString();
-      const rec = { id, time, tag: (ui.photoTag || '').trim(), caption: (ui.photoCap || '').trim(), w, h, name: f.name };
+      const rec = { id, time, tag, caption, w, h, name: f.name };
       if (exif.gps) { rec.geo = cleanFix(exif.gps, { src: 'exif', time }); fromPhoto++; }
       else if (gpsOn() && (fromCamera || (exif.taken && Math.abs(Date.now() - exif.taken.getTime()) < JUST_TAKEN_MS))) needFix.push(rec);
       j.photos.push(rec); added.push(rec);
-      n++;
     } catch (e) { toast(e.message || 'A photo could not be saved'); }
   }
   persist(true);
   if (needFix.length) attachFix(phoneFix(), needFix, 'Photo');
-  viewPhotos();
-  const missing = added.length - fromPhoto - needFix.length;
-  if (n) toast(`${n} photo${n === 1 ? '' : 's'} saved${missing ? `. ${missing} had no location in ${missing === 1 ? 'it' : 'them'}: open ${missing === 1 ? 'it' : 'each'} to add one` : ''}`);
+  return { added, fromPhoto, needFix: needFix.length };
 }
 
 /** The JPEG with its lat/long written back in, so the location travels with the file. */
