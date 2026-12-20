@@ -210,8 +210,8 @@ export function renderMonuments($main, ctx) {
       <div><div class="eyebrow">Boundary notes</div><h1 id="mon-h">${esc(x.name || 'Monument')}${has(x.pt) ? ` · pt ${esc(x.pt)}` : ''}</h1></div>
       <div class="panel stack" style="gap:10px">
         <div class="grid2">
-          <label>Monument<input id="mon-name" data-mf="name" value="${val('name')}" placeholder="e.g. NE cor Lot 14"></label>
-          <label>Shot (point #) <span class="hint">From Points or a CSV</span><input id="mon-pt" data-mf="pt" list="mon-pts" value="${val('pt')}" placeholder="e.g. 105" autocomplete="off"></label>
+          <label>Monument<input id="mon-name" data-mf="name" value="${val('name')}"></label>
+          <label>Shot (point #) <span class="hint">From Points or a CSV</span><input id="mon-pt" data-mf="pt" list="mon-pts" value="${val('pt')}" autocomplete="off"></label>
         </div>
         <datalist id="mon-pts">${ctx.allPoints(j).filter((p) => isMonumentCode(p.desc)).concat(ctx.allPoints(j).filter((p) => !isMonumentCode(p.desc))).slice(0, 400).map((p) => `<option value="${esc(p.name)}">${esc([p.desc, p.file].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
         <div id="mon-match" class="stack" style="gap:8px">${matchHTML(x)}</div>
@@ -229,30 +229,30 @@ export function renderMonuments($main, ctx) {
         ${locating ? '<p class="small muted" style="margin:0">Getting location…</p>' : g ? `<div class="geo-line small">${pin}<span class="mono">${esc(formatLatLon(g, 6))}</span> <span class="${isRough(g) ? 'warn' : 'muted'}">${esc(accuracyText(g, u))}${isRough(g) ? ' rough' : ''}</span> <span class="muted">${esc(sourceText(g))}</span></div>
           <div class="row"><a class="btn" href="${esc(mapsUrl(g))}" target="_blank" rel="noopener">Open in Maps</a><a class="btn" href="${esc(directionsUrl(g))}" target="_blank" rel="noopener">Directions</a></div>` : '<p class="small warn-text" style="margin:0">No location. Photos that have one set it, or use where you stand.</p>'}
         ${pics.some((ph) => ph.geo) ? '' : `<div class="row" style="gap:8px;align-items:flex-end">
-          <label style="flex:1 1 220px">Lat/long <span class="hint">Decimal or DMS</span><input id="mon-geo" data-mf="geo" value="${esc(x.geo ? formatLatLon(x.geo) : '')}" placeholder="40.7128, -74.0060" autocomplete="off"></label>
+          <label style="flex:1 1 220px">Lat/long <span class="hint">Decimal or DMS</span><input id="mon-geo" data-mf="geo" value="${esc(x.geo ? formatLatLon(x.geo) : '')}" autocomplete="off"></label>
           <button data-m="here">${pin}Use my location</button></div>`}
       </div>
 
       <div class="panel stack" style="gap:12px">
         <span class="eyebrow">Description</span>
         ${segHTML('status', STATUS, x.status)}
-        <label>Type<input id="mon-type" data-mf="type" value="${val('type')}" placeholder="e.g. Iron rod"></label>
+        <label>Type<input id="mon-type" data-mf="type" value="${val('type')}"></label>
         ${chips('type', TYPES, x.type)}
-        <label>Size<input id="mon-size" data-mf="size" value="${val('size')}" placeholder='e.g. 5/8"'></label>
+        <label>Size<input id="mon-size" data-mf="size" value="${val('size')}"></label>
         ${chips('size', SIZES, x.size)}
-        <label>Cap<input id="mon-cap" data-mf="cap" value="${val('cap')}" placeholder="e.g. Plastic cap"></label>
+        <label>Cap<input id="mon-cap" data-mf="cap" value="${val('cap')}"></label>
         ${chips('cap', CAPS, x.cap)}
         ${has(x.cap) && x.cap !== 'None' ? `${chips('capColor', CAP_COLORS, x.capColor)}` : ''}
-        <label>Stamped <span class="hint">Exactly as it reads</span><input id="mon-stamp" data-mf="stamp" value="${val('stamp')}" placeholder="e.g. LS 12345" autocapitalize="characters"></label>
+        <label>Stamped <span class="hint">Exactly as it reads</span><input id="mon-stamp" data-mf="stamp" value="${val('stamp')}" autocapitalize="characters"></label>
         <div class="row" style="gap:10px;align-items:flex-end">${segHTML('rel', REL, x.rel)}
-          ${x.rel === 'above' || x.rel === 'below' ? `<label style="width:120px">How much (${u})<input id="mon-relamt" data-mf="relAmt" class="num" inputmode="decimal" value="${val('relAmt')}" placeholder="0.2"></label>` : ''}</div>
+          ${x.rel === 'above' || x.rel === 'below' ? `<label style="width:120px">How much (${u})<input id="mon-relamt" data-mf="relAmt" class="num" inputmode="decimal" value="${val('relAmt')}"></label>` : ''}</div>
         <span class="small muted">Condition</span>
         ${chips('cond', CONDITIONS, x.cond)}
         <div class="grid2">
           <div class="stack" style="gap:4px"><span class="small muted">Held for the boundary?</span>${segHTML('held', [['true', 'Held'], ['false', 'Not held'], ['', 'Not decided']], x.held == null ? '' : String(x.held))}</div>
-          <label>Calculated position <span class="hint">Point # of the record or computed corner</span><input id="mon-calc" data-mf="calc" list="mon-pts" value="${val('calc')}" placeholder="optional" autocomplete="off"></label>
+          <label>Calculated position <span class="hint">Point # of the record or computed corner</span><input id="mon-calc" data-mf="calc" list="mon-pts" value="${val('calc')}" autocomplete="off"></label>
         </div>
-        <label>Notes<textarea id="mon-notes" data-mf="notes" rows="3" placeholder="e.g. 0.4 ft W of fence corner, held per plat bk 12 pg 4">${val('notes')}</textarea></label>
+        <label>Notes<textarea id="mon-notes" data-mf="notes" rows="3">${val('notes')}</textarea></label>
         <div id="mon-derived" class="stack" style="gap:6px">${derivedHTML(x)}</div>
         <div class="row"><button data-m="copy">Copy description</button></div>
       </div>

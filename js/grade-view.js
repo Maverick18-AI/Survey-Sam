@@ -119,7 +119,7 @@ export function renderGrade($main, { job, state, save = () => {}, toast = () => 
     ${des.mode === 'profile' ? `
       <div class="scroll"><table class="entry"><thead><tr><th>#</th><th>Station</th><th>Design elev. (${u})</th><th>Grade to next</th><th></th></tr></thead>
         <tbody>${des.points.map((p, i) => `<tr><td class="idx">${i + 1}</td>
-          <td><input class="w-sta" id="gp${i}-sta" data-gp="${i}" data-f="sta" value="${esc(p.sta)}" placeholder="${u === 'm' ? '0+000' : '0+00'}"></td>
+          <td><input class="w-sta" id="gp${i}-sta" data-gp="${i}" data-f="sta" value="${esc(p.sta)}"></td>
           <td><input class="w-el" id="gp${i}-el" inputmode="decimal" data-gp="${i}" data-f="elev" value="${esc(p.elev)}"></td>
           <td class="legs" id="gleg${i}"></td>
           <td>${des.points.length > 1 ? `<button class="ghost icon-btn" data-g="del-pt" data-i="${i}" aria-label="Remove profile point ${i + 1}">✕</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
@@ -127,8 +127,8 @@ export function renderGrade($main, { job, state, save = () => {}, toast = () => 
       <p class="hint" style="margin:0">Grade breaks from the plan profile (PVIs). Straight grade between them; vertical curves are not applied.</p>`
     : `<div class="grid3">
         <label>Design elevation (${u})<input id="g-elev" class="num" inputmode="decimal" data-gd="elev" value="${esc(des.elev)}"></label>
-        <label>At station<input id="g-sta" class="num" data-gd="sta" value="${esc(des.sta)}" placeholder="${u === 'm' ? '0+000' : '0+00'}"></label>
-        <label>Grade (%) <span class="hint">+ up, − down</span><input id="g-grade" class="num" inputmode="decimal" data-gd="grade" value="${esc(des.grade)}" placeholder="0 = flat pad"></label>
+        <label>At station<input id="g-sta" class="num" data-gd="sta" value="${esc(des.sta)}"></label>
+        <label>Grade (%) <span class="hint">+ up, − down, 0 flat</span><input id="g-grade" class="num" inputmode="decimal" data-gd="grade" value="${esc(des.grade)}"></label>
       </div>
       <p class="hint" style="margin:0">Leave grade blank for a flat pad: every stake gets the same design elevation. Any stake can also take its own design elevation in the table.</p>`}
   </div>`;
@@ -154,8 +154,8 @@ export function renderGrade($main, { job, state, save = () => {}, toast = () => 
       <tbody>${g.stakes.map((s, i) => `<tr id="gr${i}">
         <td class="idx">${i + 1}</td>
         <td><input class="w-sta" id="gs${i}-sta" data-gk="${i}" data-f="sta" value="${esc(s.sta)}"></td>
-        <td><input class="w-os" id="gs${i}-off" data-gk="${i}" data-f="off" value="${esc(s.off)}" placeholder="10 L"></td>
-        <td><input class="w-to" id="gs${i}-to" data-gk="${i}" data-f="to" value="${esc(s.to)}" placeholder="CL"></td>
+        <td><input class="w-os" id="gs${i}-off" data-gk="${i}" data-f="off" value="${esc(s.off)}"></td>
+        <td><input class="w-to" id="gs${i}-to" data-gk="${i}" data-f="to" value="${esc(s.to)}"></td>
         <td><input class="w-el" id="gs${i}-des" inputmode="decimal" data-gk="${i}" data-f="design" value="${esc(s.design)}"></td>
         <td><input class="w-el" id="gs${i}-shot" inputmode="decimal" data-gk="${i}" data-f="shot" value="${esc(s.shot)}"></td>
         <td><input class="w-note" id="gs${i}-note" data-gk="${i}" data-f="note" value="${esc(s.note)}"></td>

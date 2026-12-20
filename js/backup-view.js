@@ -260,7 +260,7 @@ function driveHTML() {
     return `
     <p class="small muted" style="margin:0">Google Drive backup saves your jobs and photos to your own Drive, so a lost or broken phone doesn't mean lost work. Google needs a one-time setup (about 10 minutes on a computer) to let this app save to your Drive.</p>
     <details ${cfg.editingId ? 'open' : ''}><summary class="small" style="cursor:pointer;font-weight:600">How to set it up</summary>${SETUP_STEPS}</details>
-    <label>Google client ID<input id="bk-client" value="${esc(cfg.clientId || '')}" placeholder="1234-abc.apps.googleusercontent.com" autocomplete="off" spellcheck="false"></label>
+    <label>Google client ID<input id="bk-client" value="${esc(cfg.clientId || '')}" autocomplete="off" spellcheck="false"></label>
     <div class="row"><button class="primary" data-bk="save-client">Save client ID</button>${cfg.editingId ? '<button data-bk="cancel-client">Cancel</button>' : ''}</div>`;
   }
   const on = tokenValid();
