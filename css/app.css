@@ -268,6 +268,13 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
 .phone-only { display: none; }
 @media (max-width: 979px) { .phone-only { display: inline-flex; } }
 .paper-pipes .blank { min-width: 6ch; }
+.paper td.wrap { white-space: normal; min-width: 12ch; }
+.paper-pipes td.small { font-family: var(--f-body); color: var(--muted); padding-top: 0; }
+.paper-pipes td .small { font-size: .9em; font-family: var(--f-body); }
+@media (max-width: 600px) {
+  .paper { padding: 10px; font-size: .8rem; }
+  .paper-pipes th, .paper-pipes td { font-size: .74rem; padding-right: 5px; }
+}
 
 /* Home band: the one bold moment. A dark band that runs on from the header,
    with topographic contours behind the page title and the job's working settings. */

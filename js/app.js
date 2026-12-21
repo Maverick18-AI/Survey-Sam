@@ -3,7 +3,7 @@ import { computeTraverse, TraverseError, pointsToCSV, parsePNEZD } from './trave
 import {
   parseAngle, parseDirection, formatDMS, formatDirection, formatSeconds, toDDMMSS, formatBearing, bearingParts, norm360,
 } from './angles.js';
-import { computeLevel, LevelError, ORDERS } from './level.js';
+import { computeLevel, LevelError, ORDERS, levelBook } from './level.js';
 import { computeStructure, pipeRuns, feetInches, parseMeasure, STRUCTURE_TYPES, SYSTEMS, structureLabel, sheetSystem, migrateSewer } from './sewer.js';
 import { NOTE_CHIPS, notesToText, tieGeometry, tieSheetText, parseTieDirection, resolveTie, tieDirText, tieCheckText } from './notes.js';
 import * as photos from './photos.js';
@@ -29,6 +29,7 @@ import { initBackup, mountBackupPanel } from './backup-view.js';
 import { orderTiles, moveTile, isDefaultOrder } from './tile-order.js';
 import { getFix, cleanFix, parseLatLon, formatLatLon, accuracyText, isRough, mapsUrl, directionsUrl, sourceText, GPS_NOTE } from './geo.js';
 import { readExifFile, writeJpegGps } from './exif.js';
+import * as liveSheet from './live-sheet.js';
 
 // ---------- state ----------
 const data = store.load();
@@ -564,6 +565,7 @@ function viewTraverse() {
         <div style="min-width:0;flex:1"><div class="eyebrow">Traverse</div>
           <input id="t-name" data-t="name" value="${esc(t.name)}" aria-label="Traverse name" style="font-family:var(--f-display);font-size:1.6rem;font-weight:700;background:transparent;border-color:transparent;padding-left:0">
         </div>
+        ${liveSheet.sheetJumpButton()}
       </div>
 
       <div class="panel stack">
@@ -660,7 +662,8 @@ function renderResults() {
     }
   } catch (e) {
     lastResult = lastRaw = lastLs = null;
-    el.innerHTML = `<div class="panel stack"><h3>Results</h3><div class="notice">${esc(e instanceof TraverseError ? e.message : 'Something in the input could not be read. Check the highlighted fields.')}</div></div>`;
+    el.innerHTML = `${travSheetHTML(null)}<div class="panel stack"><h3>Results</h3><div class="notice">${esc(e instanceof TraverseError ? e.message : 'Something in the input could not be read. Check the highlighted fields.')}</div></div>`;
+    liveSheet.flashSheet(el, `trav:${ui.travId}`);
     flagInvalid();
     return;
   }
@@ -672,7 +675,7 @@ function renderResults() {
   const area = mode === 'lsq' && ls ? ls.area : r.area;
   const angleCol = r.method !== 'directions';
   const sd = (v) => (v ? fx(v, cd) : 'held');
-  el.innerHTML = `
+  el.innerHTML = `${travSheetHTML(raw, r, mode === 'lsq' ? ls : null)}
   <div class="panel stack" id="report">
     <div class="row between"><h3>Results</h3><span class="small muted">${{ lsq: 'Least squares adjustment', compass: 'Compass rule adjustment', none: 'Unadjusted' }[mode]}</span></div>
     <div class="metrics">
@@ -764,6 +767,63 @@ function renderResults() {
     <details class="no-print"><summary class="small"><b>Notes and report</b></summary>
       <div class="row" style="margin-top:8px"><button data-act="copy-report">Copy report</button>${inFrame ? '' : '<button data-act="print">Print</button>'}</div>
     </details>
+  </div>`;
+  liveSheet.flashSheet(el, `trav:${ui.travId}`);
+}
+
+/**
+ * The traverse as it would be booked in the field: what was turned and taped at
+ * each station, filling in as it is typed. Directions and the closure fill in
+ * once the traverse can be reduced (raw = unadjusted result, r = the adjusted one).
+ */
+function travSheetHTML(raw, r = null, ls = null) {
+  const j = job(), t = trav(), cd = j.coordDecimals ?? 3, u = unit(j);
+  const v = liveSheet.sheetVal;
+  const isLoop = t.kind === 'loop';
+  const angleCol = t.method !== 'directions';
+  const names = [t.startName || '1', ...t.rows.map((x, i) => (isLoop && i === t.rows.length - 1 ? t.startName : x.to))];
+  const typed = (x) => String(x ?? '').trim();
+  const angText = (x) => { const a = parseAngle(x); return Number.isFinite(a) ? formatDMS(a, j.secDecimals) : typed(x); };
+  const dirText = (x) => { const a = parseDirection(x); return Number.isFinite(a) ? fmtDir(j, a) : typed(x); };
+  const distText = (x) => { const d = num(x); return d > 0 ? fx(d, cd) : typed(x); };
+  // computeTraverse skips empty rows, so line its courses up with the rows that have something in them
+  const filled = t.rows.map((x, i) => (typed(x.dist) || typed(x.angle) || typed(x.dir) ? i : -1)).filter((i) => i >= 0);
+  const course = (i) => (raw ? raw.courses[filled.indexOf(i)] : null);
+  const angleHead = t.method === 'interior' ? 'Int. angle' : 'Angle rt.';
+  const setup = [];
+  setup.push(['Start', `${typed(t.startName) || '—'}`, 'st']);
+  setup.push(['N / E', [typed(t.startN), typed(t.startE)].some(Boolean) ? `${typed(t.startN) || '—'} / ${typed(t.startE) || '—'}` : '', 'sne']);
+  if (t.method === 'interior') setup.push([`${dirLabel(j)} ${names[0]}–${names[1] || '2'}`, dirText(t.firstDir), 'fd']);
+  if (t.method === 'anglesRight') setup.push([`Backsight ${dirLabel(j).toLowerCase()}`, dirText(t.bsDir), 'bs']);
+  if (!isLoop) {
+    setup.push(['Close on', typed(t.endName), 'en']);
+    setup.push(['N / E', [typed(t.endN), typed(t.endE)].some(Boolean) ? `${typed(t.endN) || '—'} / ${typed(t.endE) || '—'}` : '', 'ene']);
+  }
+  if (t.method === 'anglesRight' && typed(t.closeAngle)) setup.push(['Closing angle', angText(t.closeAngle), 'ca']);
+  const ang = r?.angular;
+  const area = ls ? ls.area : r?.area;
+  return `<div class="panel stack">
+    ${liveSheet.sheetTitle()}
+    <div class="paper">
+      ${liveSheet.sheetHead(`Traverse · ${typed(t.name) || 'Untitled'}`, liveSheet.sheetJobLine(j, [`${isLoop ? 'Closed loop' : 'Connecting'}, ${methodName(t.method).toLowerCase()}`, u]))}
+      <div class="paper-grid">${setup.map(([k, x, key]) => `<span>${esc(k)}</span>${v(key, x)}`).join('')}</div>
+      <div class="scroll"><table class="paper-pipes"><thead><tr><th>Course</th>${angleCol ? `<th>${angleHead}</th>` : ''}<th>${dirLabel(j)}</th><th>Dist.</th></tr></thead><tbody>
+        ${t.rows.map((x, i) => {
+          const c = course(i);
+          return `<tr><td>${v(`c${i}c`, `${names[i] || ''}–${names[i + 1] || ''}`)}</td>
+            ${angleCol ? `<td>${v(`c${i}a`, angText(x.angle))}</td><td>${v(`c${i}d`, c ? fmtDir(j, c.az) : '')}</td>` : `<td>${v(`c${i}d`, dirText(x.dir))}</td>`}
+            <td>${v(`c${i}l`, distText(x.dist))}</td></tr>`;
+        }).join('')}
+      </tbody></table></div>
+      <div class="paper-st"><div class="paper-grid">
+        ${angleCol ? `<span>Angular misclosure</span>${v('am', ang ? formatSeconds(ang.misclosure) : r && !ang ? 'No check' : '')}` : ''}
+        <span>Linear misclosure</span>${v('lm', r ? `${fx(r.linear, cd)} ${u}` : '')}
+        <span>Total length</span>${v('tl', r ? `${fx(r.perimeter, cd)} ${u}` : '')}
+        <span>Precision</span>${v('pr', r ? precisionText(r.precision) : '')}
+        ${isLoop ? `<span>Area</span>${v('ar', area != null ? areaText(j, area) : '')}` : ''}
+      </div></div>
+      ${!r ? '<div class="small muted" style="font-family:var(--f-body)">Directions and the closure fill in when every course has its angle and distance.</div>' : ''}
+    </div>
   </div>`;
 }
 
@@ -874,9 +934,9 @@ function viewLevel() {
   $main.innerHTML = `
   <div class="split">
     <div class="stack">
-      <div><div class="eyebrow">Level run</div>
+      <div class="row between"><div style="min-width:0;flex:1"><div class="eyebrow">Level run</div>
         <input id="l-name" data-l="name" value="${esc(l.name)}" aria-label="Level run name" style="font-family:var(--f-display);font-size:1.6rem;font-weight:700;background:transparent;border-color:transparent;padding-left:0">
-      </div>
+      </div>${liveSheet.sheetJumpButton()}</div>
       <div class="panel stack">
         <h3>Setup</h3>
         <div class="row">${seg('kind', l.kind, [['loop', 'Closed loop'], ['connecting', 'Benchmark to benchmark']])}</div>
@@ -947,14 +1007,15 @@ function renderLevelResults() {
   try { r = computeLevel({ ...l, units: j.units }); }
   catch (e) {
     lastLevel = null;
-    el.innerHTML = `<div class="panel stack"><h3>Results</h3><div class="notice">${esc(e instanceof LevelError ? e.message : 'Something in the level book could not be read.')}</div></div>`;
+    el.innerHTML = `${levelSheetHTML(null)}<div class="panel stack"><h3>Results</h3><div class="notice">${esc(e instanceof LevelError ? e.message : 'Something in the level book could not be read.')}</div></div>`;
+    liveSheet.flashSheet(el, `lev:${ui.levId}`);
     return;
   }
   lastLevel = r;
   const d = 3;
   const hasMis = Number.isFinite(r.misclosure);
   const pill = r.pass == null ? '' : r.pass ? '<span class="pill good">Within allowable</span>' : '<span class="pill bad">Over allowable</span>';
-  el.innerHTML = `
+  el.innerHTML = `${levelSheetHTML(r)}
   <div class="panel stack">
     <div class="row between"><h3>Results</h3><span class="small muted">${r.adjusted ? `Adjusted over ${r.setups} setups` : 'Unadjusted'}</span></div>
     <div class="metrics">
@@ -987,6 +1048,51 @@ function renderLevelResults() {
       <div class="row" style="margin-top:8px"><button data-act="lev-report">Copy report</button>${inFrame ? '' : '<button data-act="print">Print</button>'}</div>
     </details>
     <p class="hint" style="margin:0">Update point elevations writes each adjusted elevation into the job's point with the same name, when there is one.</p>
+  </div>`;
+  liveSheet.flashSheet(el, `lev:${ui.levId}`);
+}
+
+/**
+ * The level book page as it would be kept by hand: readings as typed, with the
+ * HI and elevation carried down each row as far as the readings allow
+ * (levelBook). The checks at the foot fill in once the run reduces (r).
+ */
+function levelSheetHTML(r) {
+  const j = job(), l = lev(), u = unit(j), d = 3;
+  const v = liveSheet.sheetVal;
+  const book = levelBook(l);
+  const rd = (x) => { const n = num(x); return Number.isFinite(n) ? fx(n, d) : String(x ?? '').trim(); };
+  const elv = (x) => (Number.isFinite(x) ? fx(x, d) : '');
+  const anyIS = l.rows.some((x) => String(x.is ?? '').trim());
+  const known = l.kind === 'loop' ? num(l.startElev) : num(l.endElev);
+  return `<div class="panel stack">
+    ${liveSheet.sheetTitle()}
+    <div class="paper">
+      ${liveSheet.sheetHead(`Level run · ${l.name || 'Untitled'}`, liveSheet.sheetJobLine(j, [l.kind === 'loop' ? 'Closed loop' : 'Benchmark to benchmark', u]))}
+      <div class="scroll"><table class="paper-pipes"><thead><tr><th>Sta.</th><th>BS (+)</th><th>HI</th><th>FS (−)</th>${anyIS ? '<th>IS</th>' : ''}<th>Elev.</th></tr></thead><tbody>
+        ${l.rows.map((x, i) => {
+          const b = book.rows[i] || {};
+          const t = (f) => String(x[f] ?? '').trim();
+          // A side shot only fills IS and its elevation; the benchmark has no FS.
+          // Other cells show a write-in line only where a reading belongs.
+          const side = !!t('is') && !t('bs') && !t('fs');
+          const read = (f, k) => (t(f) ? v(k, rd(x[f])) : '');
+          const cells = side
+            ? `<td></td><td></td><td></td>${anyIS ? `<td>${read('is', `l${i}i`)}</td>` : ''}`
+            : `<td>${i === 0 ? v(`l${i}b`, rd(x.bs)) : read('bs', `l${i}b`)}</td><td>${t('bs') || i === 0 ? v(`l${i}h`, elv(b.hi)) : ''}</td>
+               <td>${i === 0 ? '' : v(`l${i}f`, rd(x.fs))}</td>${anyIS ? '<td></td>' : ''}`;
+          return `<tr><td>${v(`l${i}s`, t('sta'))}</td>${cells}<td>${v(`l${i}e`, elv(b.elev))}</td></tr>
+            ${t('desc') ? `<tr><td></td><td colspan="${anyIS ? 5 : 4}" class="small wrap" data-k="l${i}n">${esc(t('desc'))}</td></tr>` : ''}`;
+        }).join('')}
+      </tbody></table></div>
+      <div class="paper-st"><div class="paper-grid">
+        <span>ΣBS − ΣFS</span>${v('sum', book.sumBS || book.sumFS ? `${fx(book.sumBS, d)} − ${fx(book.sumFS, d)} = ${fxs(book.sumBS - book.sumFS, d)}` : '')}
+        <span>Closing elevation</span>${v('ce', r ? fx(r.computedEnd, d) : '')}
+        <span>Known</span>${v('ke', Number.isFinite(known) ? fx(known, d) : '')}
+        <span>Misclosure</span>${v('mis', r && Number.isFinite(r.misclosure) ? `${fxs(r.misclosure, d)} ${u}` : '')}
+        <span>Allowable</span>${v('al', r && Number.isFinite(r.allowable) ? `±${fx(r.allowable, d)} ${u}${r.pass == null ? '' : r.pass ? ' ✓' : ' ✗ over'}` : '')}
+      </div></div>
+    </div>
   </div>`;
 }
 
@@ -1070,7 +1176,7 @@ function viewSewer() {
       <div><div class="eyebrow">Sewer measure down</div>
         <input id="sw-name" data-sw="name" value="${esc(x.name)}" aria-label="Sheet name" style="font-family:var(--f-display);font-size:1.6rem;font-weight:700;background:transparent;border-color:transparent;padding-left:0">
       </div>
-      <div class="row between"><span class="small muted" id="sw-system">${esc(sheetSystem(x)) || 'Pick a structure type'}</span><button class="ghost phone-only" data-act="jump-sheet">See live sheet ↓</button></div>
+      <div class="row between"><span class="small muted" id="sw-system">${esc(sheetSystem(x)) || 'Pick a structure type'}</span>${liveSheet.sheetJumpButton()}</div>
       <p class="hint" style="margin:0">Measure downs are from rim to invert in ${u}${j.units === 'ft' ? `. Type decimals (6.42) or feet and inches (6'5", 6-5-1/2)` : ''}. Leave the rim blank to use the elevation of a saved point with the same name.</p>
       <datalist id="st-names">${names.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
       ${x.structures.map((st, si) => {
@@ -1152,26 +1258,13 @@ function renderSewerResults() {
       <div class="row" style="margin-top:8px"><button data-act="sew-report">Copy measure down sheet</button>${inFrame ? '' : '<button data-act="print">Print</button>'}</div>
     </details>
   </div>`;
-  flashChanges(el);
-}
-
-// Highlight values on the live sheet that changed since the last keystroke
-let sheetPrev = new Map();
-let sheetFor = '';
-function flashChanges(root) {
-  const key = ui.sewId;
-  const now = new Map();
-  root.querySelectorAll('[data-k]').forEach((n) => now.set(n.dataset.k, n.textContent));
-  if (sheetFor === key) {
-    root.querySelectorAll('[data-k]').forEach((n) => { if (sheetPrev.get(n.dataset.k) !== n.textContent) n.classList.add('fresh'); });
-  }
-  sheetPrev = now; sheetFor = key;
+  liveSheet.flashSheet(el, `sew:${ui.sewId}`);
 }
 
 function sewerSheetHTML(reduced, runs) {
   const j = job(), x = sew(), u = unit(j);
   const d = j.units === 'm' ? 3 : 2;
-  const v = (k, val) => (val == null || val === '' ? `<span class="blank" data-k="${k}"></span>` : `<span class="val" data-k="${k}">${esc(val)}</span>`);
+  const v = (k, val) => liveSheet.sheetVal(k, val);
   const typeName = structureLabel;
   const sysName = sheetSystem(x);
   return `<div class="paper">
@@ -1311,7 +1404,7 @@ function viewTies() {
   $main.innerHTML = `
   <div class="split">
     <div class="stack">
-      <div><div class="eyebrow">Control ties</div><h1>Point ${esc(cp.name)}</h1></div>
+      <div class="row between"><div><div class="eyebrow">Control ties</div><h1>Point ${esc(cp.name)}</h1></div>${liveSheet.sheetJumpButton()}</div>
       ${list}
       <div class="panel stack">
         <div class="grid3">
@@ -1385,8 +1478,8 @@ function renderTieResults() {
     <h3>Sketch</h3>
     ${tieSketch(cp, g)}
     ${g.some((t) => t.guessed) ? '<p class="hint" style="margin:0">Dashed ties have no direction, so they are placed around the point.</p>' : ''}
-    <h3>Tie sheet</h3>
-    <pre class="sheet">${esc(tieSheetText(cp, { units: unit(j), dirMode: j.dirMode, jobLine: j.quick ? '' : `Job: ${j.name}${j.client ? ' (' + j.client + ')' : ''}` }))}</pre>
+    ${liveSheet.sheetTitle('Tie sheet')}
+    ${tieSheetHTML(cp)}
     ${cp.geo ? `<div class="row no-print">${mapButtons(cp.geo)}</div>` : ''}
     ${tagged.length ? `<h3>Photos</h3><div class="thumbs">${tagged.map((ph) => `<button class="thumb" data-act="view-photo" data-id="${esc(ph.id)}"><img data-thumb="${esc(ph.id)}" alt="${esc(ph.caption || 'Photo')}"></button>`).join('')}</div>` : ''}
     <div class="row no-print">
@@ -1397,7 +1490,39 @@ function renderTieResults() {
     <details class="no-print"><summary class="small"><b>Notes and report</b></summary>
       <div class="row" style="margin-top:8px"><button data-act="copy-tie">Copy tie sheet</button>${inFrame ? '' : '<button data-act="print">Print</button>'}</div></details>
   </div>`;
+  liveSheet.flashSheet(el, `tie:${ui.tieId}`);
   loadThumbs(el);
+}
+
+/** The control point's tie sheet as a field book page that fills in as you type. Same content as tieSheetText. */
+function tieSheetHTML(cp) {
+  const j = job(), u = unit(j);
+  const v = liveSheet.sheetVal;
+  const t = (x) => String(x ?? '').trim();
+  const ties = cp.ties.map((x, i) => ({ x, i, r: resolveTie(cp, x) }));
+  const anyCalc = ties.some(({ r }) => r.distSrc === 'computed' || tieCheckText(r));
+  return `<div class="paper">
+    ${liveSheet.sheetHead(`Control point ${t(cp.name)}`, liveSheet.sheetJobLine(j, [u]))}
+    <div class="paper-grid">
+      <span>Mark</span>${v('mk', t(cp.mark))}
+      <span>Northing</span>${v('n', t(cp.n))}
+      <span>Easting</span>${v('e', t(cp.e))}
+      <span>Elevation</span>${v('z', t(cp.z))}
+      <span>Location</span>${v('loc', t(cp.location), { wide: true })}
+      <span>Lat/long</span>${v('geo', cp.geo ? formatLatLon(cp.geo) : '')}
+    </div>
+    <div class="paper-st"><div class="paper-title">Ties</div>
+      <div class="scroll"><table class="paper-pipes"><thead><tr><th>#</th><th>Object</th><th>Distance</th><th>Direction</th></tr></thead><tbody>
+        ${ties.map(({ x, i, r }) => {
+          const tags = [r.distSrc === 'computed' ? 'calc' : '', tieCheckText(r), t(x.pt) ? `to pt ${t(x.pt)}` : ''].filter(Boolean);
+          return `<tr><td>${i + 1}</td><td class="wrap">${v(`t${i}o`, t(x.object))}</td><td>${v(`t${i}d`, Number.isFinite(r.dist) ? `${fixed(r.dist, 2)} ${u}` : '')}</td><td>${v(`t${i}r`, tieDirText(x, r, j.dirMode))}</td></tr>
+            ${tags.length ? `<tr><td></td><td colspan="3" class="small muted" data-k="t${i}x">${esc(tags.join('; '))}</td></tr>` : ''}`;
+        }).join('')}
+      </tbody></table></div>
+      ${anyCalc ? '<div class="small muted">calc = computed by inverse from coordinates; diff = measured minus calc</div>' : ''}
+    </div>
+    <div class="paper-notes"><span>Notes</span>${v('no', t(cp.notes), { wide: true })}</div>
+  </div>`;
 }
 
 function tieSketch(cp, g) {
@@ -2005,7 +2130,7 @@ $main.addEventListener('click', async (e) => {
     case 'ask-del-sew':
       btn.outerHTML = `<span class="row"><span class="small">Delete "${esc(sew().name)}"?</span><button class="primary" data-act="del-sew">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
     case 'del-sew': j.sewers = j.sewers.filter((x) => x.id !== ui.sewId); ui.sewId = null; persist(true); go('job'); break;
-    case 'jump-sheet': document.getElementById('results')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
+    case 'jump-sheet': document.getElementById(btn.dataset.target || 'results')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
     case 'sew-report': copyText(sewerReportText(), 'Sheet copied'); break;
     case 'sew-csv': {
       const { reduced } = reduceSewer();

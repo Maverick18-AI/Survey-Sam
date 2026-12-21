@@ -64,6 +64,7 @@ const ASSETS = [
   'js/import-view.js',
   'js/inbox.js',
   'js/level.js',
+  'js/live-sheet.js',
   'js/lsq.js',
   'js/monuments.js',
   'js/monuments-view.js',
