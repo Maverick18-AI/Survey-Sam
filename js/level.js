@@ -127,3 +127,34 @@ export function computeLevel(l) {
 
   return { rows: out, setups, arithmetic, computedEnd, knownEnd, misclosure: mis, allowable: allow, pass, length, lengthSource, adjusted: adjust, stadia };
 }
+
+/**
+ * The level book as far as it can be reduced right now, for the live sheet.
+ * Never throws: it carries the height of instrument down the rows and leaves a
+ * blank (NaN) wherever a reading is missing or can't be read, so a half-filled
+ * book still shows every HI and elevation it can. Uses the same HI method as
+ * computeLevel. Returns one entry per row of l.rows, in the same order.
+ */
+export function levelBook(l) {
+  const start = num(l.startElev);
+  let hi = NaN, sumBS = 0, sumFS = 0;
+  const rows = (l.rows || []).map((r, i) => {
+    r = r || {};
+    const bs = num(r.bs), fs = num(r.fs), is = num(r.is);
+    const bad = [r.bs, r.fs, r.is].some((v) => has(v) && !Number.isFinite(num(v)));
+    let elev = NaN, kind = '';
+    if (i === 0) { elev = start; kind = 'BM'; }
+    else if (has(r.fs)) { elev = hi - fs; kind = has(r.bs) ? 'TP' : 'FS'; if (Number.isFinite(fs)) sumFS += fs; }
+    else if (has(r.is)) { elev = hi - is; kind = 'IS'; }
+    else if (has(r.bs)) { elev = NaN; kind = 'TP'; }
+    const row = { elev: Number.isFinite(elev) ? elev : NaN, hi: NaN, kind, bad };
+    if (has(r.bs)) {
+      if (Number.isFinite(bs)) sumBS += bs;
+      // A new setup: its HI is known only if this point's elevation is
+      hi = row.elev + bs;
+      row.hi = Number.isFinite(hi) ? hi : NaN;
+    }
+    return row;
+  });
+  return { rows, sumBS, sumFS };
+}

@@ -5,6 +5,7 @@ import { computeGradeSheet, designElevation, parseStation, formatStation, gradeH
 import { gradeReport, pdfName } from './reports.js';
 import { fixed, signed } from './num.js';
 import { uid } from './store.js';
+import * as live from './live-sheet.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const has = (v) => v != null && String(v).trim() !== '';
@@ -149,7 +150,7 @@ export function renderGrade($main, { job, state, save = () => {}, toast = () => 
   </div>`;
 
   const stakesPanel = `<div class="panel stack">
-    <div class="row between"><h3 style="margin:0">Stakes</h3><span class="small muted">${rod ? 'Rod readings' : 'Elevations'} in ${u}</span></div>
+    <div class="row between"><h3 style="margin:0">Stakes</h3><span class="row" style="gap:8px"><span class="small muted">${rod ? 'Rod readings' : 'Elevations'} in ${u}</span>${live.sheetJumpButton('g-results')}</span></div>
     <div class="scroll"><table class="entry"><thead><tr><th>#</th><th>Station or name</th><th>Offset</th><th>To</th><th>Design</th><th>${rod ? 'Rod' : 'Shot elev.'}</th><th>Note</th><th></th></tr></thead>
       <tbody>${g.stakes.map((s, i) => `<tr id="gr${i}">
         <td class="idx">${i + 1}</td>
@@ -208,20 +209,37 @@ export function renderGrade($main, { job, state, save = () => {}, toast = () => 
     const sta = (x) => (Number.isFinite(x.staValue) ? formatStation(x.staValue, u) : esc(x.sta || `Row ${x.i + 1}`));
     const os = (x) => (x.offset?.dist > 0 ? `${fixed(x.offset.dist, 2).replace(/\.?0+$/, '')} ${x.offset.side || ''}` : '');
     const ok = r.rows.filter((x) => !x.error);
+    // The stake sheet as it would be kept in the book: every stake row as typed, with
+    // the design, grade rod and cut/fill filling in as soon as they can be worked.
+    const stakeSheet = (r) => {
+      const v = live.sheetVal;
+      const byI = new Map(r.rows.map((x) => [x.i, x]));
+      const rows = g.stakes.map((s, i) => ({ s, i, x: byI.get(i) })).filter(({ s }) => [s.sta, s.off, s.to, s.design, s.shot, s.note].some(has));
+      const n = (x) => (Number.isFinite(x) ? fixed(x, d) : '');
+      const cols = 4 + (r.rod ? 1 : 0);
+      return `<div class="paper">
+        ${live.sheetHead(`Grade stakes · ${g.name || 'Grade sheet'}`, live.sheetJobLine(job, [r.rod ? `HI ${Number.isFinite(r.hi) ? fixed(r.hi, d) : '____'}` : 'From shot elevations', u]))}
+        <div class="scroll"><table class="paper-pipes"><thead><tr><th>Station / O/S</th><th>Design</th><th>${r.rod ? 'Rod' : 'Shot'}</th>${r.rod ? '<th>Grade rod</th>' : ''}<th>Cut/fill</th></tr></thead><tbody>
+          ${rows.length ? rows.map(({ s, i, x }) => {
+            const ok = x && !x.error;
+            const staT = x && Number.isFinite(x.staValue) ? formatStation(x.staValue, u) : String(s.sta || '').trim();
+            const osT = [String(s.off || '').trim(), has(s.to) ? `to ${String(s.to).trim()}` : ''].filter(Boolean).join(' ');
+            return `<tr><td>${v(`g${i}s`, staT)}${osT ? `<br><span class="small" data-k="g${i}o">${esc(osT)}</span>` : ''}</td><td>${v(`g${i}d`, x ? n(x.design) : '')}</td><td>${v(`g${i}h`, String(s.shot || '').trim())}</td>
+              ${r.rod ? `<td>${v(`g${i}r`, ok ? n(x.gradeRod) : '')}</td>` : ''}<td class="${ok ? cfClass(x.cfText) : ''}">${v(`g${i}c`, ok ? x.cfText : '')}</td></tr>
+              ${x && x.error && has(s.shot) ? `<tr><td colspan="${cols}" class="small" style="color:var(--bad)">${esc(x.error)}</td></tr>` : ''}
+              ${has(s.note) ? `<tr><td colspan="${cols}" class="small">${esc(s.note)}</td></tr>` : ''}`;
+          }).join('') : `<tr><td colspan="${cols}" class="small muted">Enter stakes and shots to fill in the sheet.</td></tr>`}
+        </tbody></table></div>
+      </div>`;
+    };
     el.innerHTML = `<div class="panel stack">
-      <div class="row between"><h3>Cut and fill</h3><span class="small muted">${r.rod ? `HI ${Number.isFinite(r.hi) ? fixed(r.hi, d) : '—'}` : 'From shot elevations'}</span></div>
+      <div class="row between"><h3>Cut and fill</h3><span class="small muted">Fills in as you type</span></div>
       <div class="metrics">
         <div class="metric hero"><div><div class="k">Stakes worked</div><div class="v">${s.stakes}</div></div><span class="pill">${s.cuts} cut · ${s.fills} fill · ${s.onGrade} on grade</span></div>
         <div class="metric"><div class="k">Largest cut</div><div class="v">${Number.isFinite(s.maxCut) ? `${fixed(s.maxCut, d)} ${u}` : '—'}</div></div>
         <div class="metric"><div class="k">Largest fill</div><div class="v">${Number.isFinite(s.maxFill) ? `${fixed(s.maxFill, d)} ${u}` : '—'}</div></div>
       </div>
-      ${r.rows.length ? `<div class="scroll"><table>
-        <thead><tr><th>Station</th><th>O/S</th><th class="n">Design</th><th class="n">${r.rod ? 'Ground' : 'Shot'}</th>${r.rod ? '<th class="n">Grade rod</th>' : ''}<th>Cut/fill</th></tr></thead>
-        <tbody>${r.rows.map((x) => x.error
-          ? `<tr><td class="t">${sta(x)}</td><td colspan="${r.rod ? 5 : 4}" class="small" style="color:var(--bad)">${esc(x.error)}</td></tr>`
-          : `<tr><td class="t">${sta(x)}</td><td class="t">${esc(os(x))}${x.to ? ` <span class="small muted">to ${esc(x.to)}</span>` : ''}</td>
-            <td class="n">${fixed(x.design, d)}${x.designFrom === 'typed' ? ' <span class="small muted">typed</span>' : ''}</td><td class="n">${fixed(x.shotElev, d)}</td>
-            ${r.rod ? `<td class="n">${fixed(x.gradeRod, d)}${x.gradeRod < 0 ? ' <span class="small" style="color:var(--bad)">above HI</span>' : ''}</td>` : ''}<td class="${cfClass(x.cfText)}">${esc(x.cfText)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">Enter stakes and shots to see the cut or fill.</p>'}
+      ${stakeSheet(r)}
       ${r.rows.some((x) => x.gradeRod < 0) ? '<div class="notice">Grade is above the instrument at some stakes, so the rod can\'t read it. Set up higher, or mark those from shot elevations.</div>' : ''}
       ${r.rod ? '<p class="hint" style="margin:0">Grade rod is the reading you would see with the rod sitting on grade. Cut or fill = rod reading − grade rod.</p>' : ''}
       ${ok.length ? `<h3 style="margin:6px 0 0">Lath marks</h3>
@@ -231,6 +249,7 @@ export function renderGrade($main, { job, state, save = () => {}, toast = () => 
         <button data-g="copy">Copy as text</button>
       </div>
     </div>`;
+    live.flashSheet(el, `grade:${g.id}`);
   }
 
   function wire() {

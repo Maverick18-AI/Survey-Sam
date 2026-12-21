@@ -66,3 +66,27 @@ test('clear errors', () => {
   assert.throws(() => computeLevel({ startElev: 1, rows: [{ sta: 'A', bs: '1' }, { sta: 'B', is: '1', fs: '2' }] }), /own row/);
   assert.throws(() => computeLevel({ startElev: 1, rows: [{ sta: 'A', bs: '1' }, { sta: 'B', fs: 'x' }] }), /not a number/);
 });
+
+test('levelBook matches computeLevel on a full book and never throws on a partial one', async () => {
+  const { levelBook } = await import('../js/level.js');
+  const full = computeLevel(loop), book = levelBook(loop);
+  full.rows.forEach((r, i) => {
+    close(book.rows[i].elev, r.elev);
+    if (r.hi != null) close(book.rows[i].hi, r.hi);
+  });
+  close(book.sumBS, full.arithmetic.sumBS);
+  close(book.sumFS, full.arithmetic.sumFS);
+  // Half-typed: TP1 has its BS but TP2 has no FS yet, and a bad reading on a later row
+  const partial = { startElev: '100', rows: [{ sta: 'BM', bs: '4.5' }, { sta: 'TP1', fs: '2.2', bs: '3.0' }, { sta: 'TP2', bs: '1.0' }, { sta: 'X', is: 'abc' }, { sta: 'Y', fs: '1' }] };
+  assert.throws(() => computeLevel(partial));
+  const b = levelBook(partial);
+  close(b.rows[0].hi, 104.5);
+  close(b.rows[1].elev, 102.3);
+  close(b.rows[1].hi, 105.3);
+  assert.ok(Number.isNaN(b.rows[2].elev) && Number.isNaN(b.rows[2].hi));
+  assert.ok(b.rows[3].bad);
+  assert.ok(Number.isNaN(b.rows[4].elev));
+  // No starting elevation: nothing below it can be reduced, but nothing throws
+  const none = levelBook({ startElev: '', rows: [{ bs: '1' }, { fs: '2' }] });
+  assert.ok(none.rows.every((r) => Number.isNaN(r.elev)));
+});

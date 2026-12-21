@@ -12,6 +12,7 @@ import {
 import { ZONES, GRID_UNITS } from './spcs.js';
 import { formatLatLon, accuracyText, sourceText, mapsUrl, directionsUrl, isRough, cleanFix, parseLatLon } from './geo.js';
 import { fixed } from './num.js';
+import * as live from './live-sheet.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const has = (v) => v != null && String(v).trim() !== '';
@@ -38,7 +39,7 @@ const CSS = `
 #mon-view .code { font-size: .7rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--good-soft); color: var(--good); }
 #mon-view .gap.good { color: var(--good); font-weight: 700; }
 #mon-view .gap.warn { color: var(--warn); font-weight: 700; }
-#mon-view .sentence { font-size: 1.02rem; padding: 10px 12px; border-left: 4px solid var(--accent); background: var(--surface-2); border-radius: 6px; }
+#mon-view .sentence { font-family: var(--f-body); font-size: 1rem; font-weight: 600; padding: 2px 0 2px 10px; border-left: 4px solid var(--accent); }
 #mon-view .mono { font-family: var(--f-data); }
 `;
 
@@ -79,6 +80,7 @@ export function renderMonuments($main, ctx) {
   $main.innerHTML = `<div class="stack" id="mon-view">${m ? editorHTML(m) : listHTML()}</div>`;
   const root = $main.querySelector('#mon-view');
   ctx.loadThumbs(root);
+  if (m) live.flashSheet(root.querySelector('#mon-derived'), `mon:${m.id}`);
   if (keep) {
     const el = document.getElementById(keep.id);
     if (el) { el.focus(); try { if (keep.s != null) el.setSelectionRange(keep.s, keep.e); } catch {} }
@@ -196,8 +198,21 @@ export function renderMonuments($main, ctx) {
 
   function derivedHTML(x) {
     const o = calcOffset(j, x, ctx.findPoint);
-    return `<div class="sentence" id="mon-sentence">${esc(describe(x, u))}</div>
-      ${has(x.calc) ? `<p class="small" style="margin:0">${o ? `<b>Off calculated position:</b> ${esc(offsetText(o, u, j.dirMode))}` : '<span class="muted">Needs both the shot and the calculated point to have coordinates.</span>'}</p>` : ''}`;
+    // The monument's field note, filling in as the description is picked and typed
+    const v = live.sheetVal, t = (s) => String(s ?? '').trim();
+    const g = monGeo(j, x);
+    return `<div class="row between"><span class="eyebrow">Field note</span><span class="small muted">Fills in as you type</span></div>
+      <div class="paper">
+        ${live.sheetHead(`${t(x.name) || 'Monument'}${has(x.pt) ? ` · pt ${t(x.pt)}` : ''}`, live.sheetJobLine(j, [statusLabel(x.status)]))}
+        <div class="sentence" id="mon-sentence" data-k="sen">${esc(describe(x, u))}</div>
+        <div class="paper-grid" style="margin-top:6px">
+          <span>Held</span>${v('held', heldText(x.held))}
+          <span>Calc. point</span>${v('calc', t(x.calc))}
+          ${has(x.calc) ? `<span>Off calc.</span>${o ? v('off', offsetText(o, u, j.dirMode)) : '<span class="small muted">Needs both the shot and the calculated point to have coordinates.</span>'}` : ''}
+          <span>Lat/long</span>${v('geo', g ? formatLatLon(g, 6) : '')}
+        </div>
+        <div class="paper-notes"><span>Notes</span>${v('notes', t(x.notes), { wide: true })}</div>
+      </div>`;
   }
 
   function editorHTML(x) {
@@ -307,7 +322,7 @@ export function renderMonuments($main, ctx) {
     }
     ctx.save();
     if (f === 'pt' || f === 'geo') { const mm = root.querySelector('#mon-match'); if (mm) mm.innerHTML = matchHTML(x); }
-    const d = root.querySelector('#mon-derived'); if (d) d.innerHTML = derivedHTML(x);
+    const d = root.querySelector('#mon-derived'); if (d) { d.innerHTML = derivedHTML(x); live.flashSheet(d, `mon:${x.id}`); }
   });
 
   root.addEventListener('click', async (e) => {
