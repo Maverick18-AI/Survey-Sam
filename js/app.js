@@ -17,6 +17,7 @@ import { renderPipes } from './pipes-view.js';
 import { renderWeather, weatherIcon } from './weather-view.js';
 import { renderCurves, curvePdf } from './curves-view.js';
 import { renderLineOffsets, lineOffsetPdf, offsetIcon } from './offset-view.js';
+import { renderSettings } from './settings-view.js';
 import { renderGrade, gradePdf } from './grade-view.js';
 import { renderImport } from './import-view.js';
 import { renderFiles, filesIcon } from './files-view.js';
@@ -216,7 +217,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'newjob', 'jobedit', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'offset', 'grade', 'import', 'files', 'weather', 'monuments'];
+const VIEWS = ['jobs', 'newjob', 'jobedit', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'offset', 'grade', 'import', 'files', 'weather', 'monuments', 'settings'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -239,7 +240,7 @@ function render() {
   if (v === 'jobedit' || v === 'newjob') crumbs.push(`<a href="#jobs">Jobs</a>`);
   if (v === 'jobedit' && !editJob()) v = 'jobs';
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, newjob: viewNewJob, jobedit: viewJobEdit, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, offset: viewOffset, grade: viewGrade, import: viewImport, files: viewFiles, weather: viewWeather, monuments: viewMonuments })[v]();
+  ({ jobs: viewJobs, newjob: viewNewJob, jobedit: viewJobEdit, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, offset: viewOffset, grade: viewGrade, import: viewImport, files: viewFiles, weather: viewWeather, monuments: viewMonuments, settings: viewSettings })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Sam` : 'Survey Sam';
 }
 
@@ -402,6 +403,9 @@ function viewCurves() {
   renderCurves($main, { job: job(), state: (ui.curves = ui.curves || {}), save: () => persist() });
 }
 
+// ---------- settings (js/settings-view.js) ----------
+function viewSettings() { renderSettings($main, { toast }); }
+
 // ---------- line offsets (js/offset-view.js) ----------
 function viewOffset() {
   renderLineOffsets($main, { job: job(), state: (ui.offset = ui.offset || {}), save: () => persist(), toast, addPoints: upsertPoints, offerFile, inFrame });
@@ -473,7 +477,7 @@ function viewJob() {
       <span class="small muted">${editTiles ? 'Drag a tile by its handle, or use the arrows. The order is saved on this device.' : ''}</span>
       <span class="row" style="gap:8px">${editTiles
         ? `${isDefaultOrder(order, defaults) ? '' : '<button class="ghost" data-act="tiles-reset">Reset to default</button>'}<button class="primary" data-act="tiles-done">Done</button>`
-        : '<button class="ghost small-btn" data-act="tiles-edit">Edit order</button>'}</span>
+        : '<a class="btn ghost small-btn" href="#settings">Settings</a><button class="ghost small-btn" data-act="tiles-edit">Edit order</button>'}</span>
     </div>
     <div class="tools${editTiles ? ' editing' : ''}" id="tools">
       ${order.map((k) => (editTiles ? byKey[k].edit : byKey[k].html)).join('\n      ')}
