@@ -13,6 +13,7 @@ import { formatStation, GRADE_FROM } from './grade.js';
 import { formatStation as curveStation, curveOutline } from './curves.js';
 import { describe, statusLabel, heldText, monGeo, monPhotos, geoRefFor, calcOffset, offsetText } from './monuments.js';
 import { findPoint } from './files.js';
+import { offsetTag, alongTag } from './offset.js';
 
 const has = (v) => v != null && String(v).trim() !== '';
 const unit = (j) => (j.units === 'm' ? 'm' : 'ft');
@@ -517,4 +518,33 @@ export function verticalCurveReport(j, v, { narrow = false, date = new Date(), n
   blocks.push({ type: 'notes', min: 3, fill: true });
   const t = `Vertical curve${name ? `: ${name}` : ''}`;
   return { title: t, sub: sub(j, `Units ${u}`), footer: t, blocks };
+}
+
+/** Line offsets: the line, a plan sketch, and the offset points. names[i] is the number of r.points[i]. */
+export function lineOffsetReport(j, r, names, { narrow = false, date = new Date() } = {}) {
+  const u = unit(j), cd = j.coordDecimals ?? 3;
+  const z = (v) => (v == null ? '' : fixed(v, cd));
+  const end = (p) => `N ${fixed(p.n, cd)}  E ${fixed(p.e, cd)}${p.z == null ? '' : `  el ${fixed(p.z, cd)}`}`;
+  const sloped = r.grade != null;
+  const groups = new Map();
+  for (const p of r.points) groups.set(p.index, [...(groups.get(p.index) || []), p]);
+  const xy = (p) => [p.e, p.n];
+  const blocks = [crewFields(date),
+    { type: 'kv', cols: narrow ? 1 : 2, items: [['Start A', end(r.a)], ['End B', end(r.b)], ['Length', `${fixed(r.length, cd)} ${u}`],
+      [`${dirLabel(j)} A to B`, formatDirection(r.az, j.dirMode, j.secDecimals)], ...(sloped ? [['Line slope', `${signed(r.grade, 3)}%`]] : [])] },
+    { type: 'plot', height: narrow ? 170 : 230, poly: [xy(r.a), xy(r.b)],
+      segs: [...groups.values()].map((g) => ({ a: xy(g[0]), b: xy(g[g.length - 1]), dash: true })),
+      pts: [{ x: r.a.e, y: r.a.n, label: 'A', mark: 'square' }, { x: r.b.e, y: r.b.n, label: 'B', mark: 'square' }, ...r.points.map((p) => ({ x: p.e, y: p.n, label: '' }))],
+      caption: 'Line A to B with its offsets dashed, not to a set scale' }];
+  const place = [{ h: 'Point' }, { h: 'Offset' }, { h: 'Along', align: 'r' }];
+  const placeCells = (p, i) => [names[i], offsetTag(p), alongTag(p)];
+  const xyCols = [{ h: 'Northing', align: 'r' }, { h: 'Easting', align: 'r' }], xyCells = (p) => [fixed(p.n, cd), fixed(p.e, cd)];
+  const zCols = [{ h: 'Elev', align: 'r' }, ...(sloped ? [{ h: 'Line elev', align: 'r' }] : [])], zCells = (p) => [z(p.z), ...(sloped ? [z(p.lineZ)] : [])];
+  if (narrow) {
+    blocks.push({ type: 'table', title: 'Offset coordinates', cols: [place[0], ...xyCols, zCols[0]], rows: r.points.map((p, i) => ({ cells: [names[i], ...xyCells(p), z(p.z)] })) });
+    blocks.push({ type: 'table', title: 'Where each point is', cols: [...place, ...zCols.slice(1)], rows: r.points.map((p, i) => ({ cells: [...placeCells(p, i), ...zCells(p).slice(1)] })) });
+  } else blocks.push({ type: 'table', title: 'Offset points', cols: [...place, ...xyCols, ...zCols], rows: r.points.map((p, i) => ({ cells: [...placeCells(p, i), ...xyCells(p), ...zCells(p)] })) });
+  blocks.push({ type: 'text', text: `Left and right are facing A to B. Along is the distance from A in ${u}.`, gray: 0.35 });
+  blocks.push({ type: 'notes', min: 3, fill: true });
+  return { title: 'Line offsets', sub: sub(j, `Units ${u}`), footer: 'Line offsets', blocks };
 }

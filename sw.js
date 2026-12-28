@@ -71,6 +71,8 @@ const ASSETS = [
   'js/notes.js',
   'js/num.js',
   'js/offline.js',
+  'js/offset-view.js',
+  'js/offset.js',
   'js/pdf.js',
   'js/photos.js',
   'js/points.js',

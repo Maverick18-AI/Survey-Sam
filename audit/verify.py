@@ -26,6 +26,8 @@ Independent methods used:
              not the app's cos^2 / sin(2a) forms; level sight balance by exact fractions
   grade      exact fractions: design by proportion along each profile leg, cut/fill
              as rod minus grade rod, stations rebuilt from whole hundredths
+  offsets    each point turned 90 degrees off the line by azimuth and distance at 50 digits,
+             not the app's unit vectors; elevations by exact fractions
   curves     horizontal: tangent lines intersected and every stake placed on the circle
              about its center at 50 digits, then measured back by inverse (atan2/sqrt);
              vertical: the curve as a quadratic Bezier on PVC-PVI-PVT in exact fractions
@@ -1407,6 +1409,39 @@ def check_grade():
             record(sec, row['cfText'] == txt, f'stake {row["sta"]} cut/fill text {row["cfText"]}, want {txt} (exact {cf})')
 
 
+# ---------------------------------------------------------------- line offsets
+
+def check_offsets():
+    sec = 'Line offsets: coordinates, own elevation, following the line'
+    cases, meta = [], []
+    cents = lambda lo, hi: F(rng.randint(lo, hi), 100)
+    for _ in range(600):
+        a = [cents(100000, 900000), cents(100000, 900000), cents(0, 90000)]
+        b = [a[0] + cents(-50000, 50000), a[1] + cents(500, 50000), a[2] + cents(-2000, 2000)]
+        d, x = cents(1, 10000), cents(1, 3000)
+        side, mode = rng.choice('LR'), rng.choice(['level', 'graded', 'line'])
+        z1, z2, dz = cents(0, 90000), cents(0, 90000), cents(-500, 500)
+        s = lambda q: f'{float(q):.2f}'
+        o = {'dist': s(d), 'side': side, 'elev': 'line' if mode == 'line' else 'own', 'z1': s(z1), 'z2': s(z2) if mode == 'graded' else '', 'dz': s(dz)}
+        end = lambda p: dict(zip('nez', map(s, p)))
+        cases.append({'fn': 'offset.computeLineOffsets', 'args': [{'a': end(a), 'b': end(b), 'offsets': [o], 'extend': s(x), 'others': '3.25'}]})
+        meta.append((a, b, d, x, side, mode, z1, z2, dz))
+    m = lambda q: mpf(q.numerator) / q.denominator
+    for (a, b, d, x, side, mode, z1, z2, dz), res in zip(meta, run_js(cases)):
+        L, az = mp_inv((m(a[0]), m(a[1])), (m(b[0]), m(b[1])))[:2]
+        lo, hi = {'level': (z1, z1), 'graded': (z1, z2), 'line': (a[2] + dz, b[2] + dz)}[mode]
+        want = sorted([mpf(0), L, -m(x), L + m(x), mpf('3.25')])
+        got = res['ok']['points']
+        record(sec, len(got) == len(want), f'{len(got)} points, want {len(want)}')
+        for t, p in zip(want, got):
+            A, B = radians(az), radians(az + (90 if side == 'R' else -90))
+            n = m(a[0]) + t * cos(A) + m(d) * cos(B)
+            e = m(a[1]) + t * sin(A) + m(d) * sin(B)
+            z = m(lo) + (m(hi) - m(lo)) * min(max(t / L, mpf(0)), mpf(1))
+            record(sec, near(p['n'], n, mpf('1e-7')) and near(p['e'], e, mpf('1e-7')) and near(p['z'], z, mpf('1e-7')),
+                   f'{mode} at {float(t)}: {p["n"]}, {p["e"]}, {p["z"]} vs {float(n)}, {float(e)}, {float(z)}')
+
+
 # ---------------------------------------------------------------- display rounding
 
 def check_rounding():
@@ -1430,7 +1465,7 @@ def check_rounding():
 # ---------------------------------------------------------------- main
 
 if __name__ == '__main__':
-    for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_stadia, check_grade, check_curves, check_sewer, check_ties, check_rounding):
+    for fn in (check_angles, check_cogo, check_traverse, check_lsq, check_level, check_stadia, check_grade, check_curves, check_offsets, check_sewer, check_ties, check_rounding):
         fn()
     total_fail = 0
     print(f'Survey Sam independent math check (seed {seed}, {mp.dps}-digit reference)\n')

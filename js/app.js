@@ -16,6 +16,7 @@ import { photosToCSV } from './photo-log.js';
 import { renderPipes } from './pipes-view.js';
 import { renderWeather, weatherIcon } from './weather-view.js';
 import { renderCurves, curvePdf } from './curves-view.js';
+import { renderLineOffsets, lineOffsetPdf, offsetIcon } from './offset-view.js';
 import { renderGrade, gradePdf } from './grade-view.js';
 import { renderImport } from './import-view.js';
 import { renderFiles, filesIcon } from './files-view.js';
@@ -147,6 +148,7 @@ function pdfReport(kind, narrow) {
     case 'photos': return [photosReport(j, j.photos, o), pdfName('photo_log', j.quick ? date.toISOString().slice(0, 10) : j.name)];
     case 'mon': return (j.monuments || []).length ? [monumentsReport(j, o), pdfName('monuments', j.quick ? date.toISOString().slice(0, 10) : j.name)] : null;
     case 'curve': return curvePdf(j, ui.curves, o);
+    case 'offset': return lineOffsetPdf(j, ui.offset, o);
     case 'grade': return gradePdf(j, ui.grade, o);
     default: return null;
   }
@@ -214,7 +216,7 @@ function offerPDF(name, bytes) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'newjob', 'jobedit', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'grade', 'import', 'files', 'weather', 'monuments'];
+const VIEWS = ['jobs', 'newjob', 'jobedit', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'offset', 'grade', 'import', 'files', 'weather', 'monuments'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -237,7 +239,7 @@ function render() {
   if (v === 'jobedit' || v === 'newjob') crumbs.push(`<a href="#jobs">Jobs</a>`);
   if (v === 'jobedit' && !editJob()) v = 'jobs';
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, newjob: viewNewJob, jobedit: viewJobEdit, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, grade: viewGrade, import: viewImport, files: viewFiles, weather: viewWeather, monuments: viewMonuments })[v]();
+  ({ jobs: viewJobs, newjob: viewNewJob, jobedit: viewJobEdit, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, offset: viewOffset, grade: viewGrade, import: viewImport, files: viewFiles, weather: viewWeather, monuments: viewMonuments })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Sam` : 'Survey Sam';
 }
 
@@ -400,6 +402,11 @@ function viewCurves() {
   renderCurves($main, { job: job(), state: (ui.curves = ui.curves || {}), save: () => persist() });
 }
 
+// ---------- line offsets (js/offset-view.js) ----------
+function viewOffset() {
+  renderLineOffsets($main, { job: job(), state: (ui.offset = ui.offset || {}), save: () => persist(), toast, addPoints: upsertPoints, offerFile, inFrame });
+}
+
 // ---------- home: tools first ----------
 let editTiles = false; // "Edit order" mode for the tool tiles; not saved, so the app always opens ready to use
 let homeTiles = []; // default tile keys, set each time the home screen draws
@@ -434,6 +441,7 @@ function viewJob() {
     tool('new-lev', '', pic('level'), 'Level run', 'BS / FS book, elevations, misclosure and adjustment'),
     tool('new-sew', '', pic('sewer'), 'Sewer measure down', 'Rim to invert, depths, pipe slopes and flow'),
     tool('nav', 'cogo', pic('cogo'), 'COGO', 'Inverse, point by direction, intersections, angles, stadia'),
+    tool('nav', 'offset', offsetIcon, 'Line offsets', 'Points left or right of a line, each offset with its own elevation'),
     tool('nav', 'curves', pic('curves'), 'Curves', 'Horizontal and vertical curves, stakeout deflections'),
     tool('nav', 'points', pic('points'), 'Points', `${j.points.length} in this job · key in, measured, COGO`),
     tool('nav', 'notes', pic('notes'), 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`),
