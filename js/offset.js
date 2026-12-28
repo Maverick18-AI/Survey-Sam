@@ -92,6 +92,7 @@ export function computeLineOffsets({ a: rawA, b: rawB, offsets = [], interval, e
     if (!has(o.dist)) return;
     const dist = num(o.dist);
     if (!(dist >= 0)) { errors.push(`Offset ${index + 1}: the distance has to be a number, 0 or more. Pick left or right with the buttons.`); return; }
+    if (o.side === '') { errors.push(`Offset ${index + 1}: pick left or right.`); return; }
     const rule = elevationRule(o, a, b, length);
     if (rule.error) { errors.push(`Offset ${index + 1}: ${rule.error}`); return; }
     const side = o.side === 'L' ? 'L' : 'R', s = side === 'R' ? dist : -dist;

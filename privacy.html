@@ -22,9 +22,9 @@
 </header>
 <main class="wrap legal">
   <h1>Privacy policy</h1>
-  <p class="hint">Last updated December 20, 2026</p>
+  <p class="hint">Last updated December 28, 2026</p>
 
-  <p>Survey Sam is a free web app for land surveying field work, at <a href="https://maverick18-ai.github.io/Survey-Sam/">maverick18-ai.github.io/Survey-Sam</a>. This page explains what happens to the information you put into it. The short version: your work stays on your device, there are no accounts, ads or tracking, and Google Drive backup only touches files the app created in your own Drive.</p>
+  <p>Survey Sam is a free web app for land surveying field work, at <a href="https://maverick18-ai.github.io/Survey-Sam/">maverick18-ai.github.io/Survey-Sam</a>. This page explains what happens to the information you put into it. The short version: your work stays on your device, there are no accounts, ads or tracking, Google Drive backup only touches files the app created in your own Drive, and the AI helper is off unless you turn it on with your own API key.</p>
 
   <h2>Your data stays on your device</h2>
   <p>Jobs, points, field notes, sewer measure downs, level and traverse runs, control ties, boundary notes and photos are saved in your browser's storage on the device you are using. They are not sent to us or to any server we run. We don't run a server or a database, and we can't see your data. Clearing your browser's data for this site, or uninstalling the app, deletes it from that device.</p>
@@ -40,6 +40,14 @@
 
   <h2>Location and photos</h2>
   <p>If you allow it, the app reads your device's location to tag notes, photos and monuments and to look up the weather. Photos you take or add are stored on your device with your job. Location and photos are only sent anywhere when you back them up to your own Drive, or when you share or export a file yourself.</p>
+
+  <h2>AI helper (optional)</h2>
+  <p>The AI helper is off until you turn it on in Settings and enter your own API key from <a href="https://www.anthropic.com/">Anthropic</a> (Claude) or <a href="https://openai.com/">OpenAI</a>.</p>
+  <ul>
+    <li>When you send a request, the text you typed and the job's units (feet or meters) go directly from your device to the company you picked. Your saved points, jobs, notes, photos and location are not sent, unless you type them into the request.</li>
+    <li>That company handles the request under your own API account and its own privacy and data retention policy, and bills you for it. We don't receive a copy.</li>
+    <li>Your API key is saved in your browser on that device and sent only to the company it belongs to. It is not included in jobs, backup files or Google Drive. Remove it any time in Settings.</li>
+  </ul>
 
   <h2>Weather</h2>
   <p>The temperature and pressure tool can look up current conditions. When you tap to fetch them, the app sends your approximate position (latitude and longitude) to <a href="https://open-meteo.com/">Open-Meteo</a>, a free weather service, and nothing else. No account or identifier is sent with it.</p>

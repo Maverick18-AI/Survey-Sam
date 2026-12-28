@@ -6,6 +6,8 @@ import { pointsToCSV } from './traverse.js';
 import { allPoints, findPoint } from './files.js';
 import { nextPointNumber } from './points.js';
 import { lineOffsetReport, pdfName } from './reports.js';
+import { loadAi, aiReady, askAi, AiError, AI_PROVIDERS } from './ai.js';
+import { OFFSET_SCHEMA, offsetPrompt, offsetProposal } from './offset-ai.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -107,6 +109,32 @@ function resultsHtml(j, st, inFrame) {
     : r.errors.length ? '' : '<p class="muted" style="margin:0">Enter an offset distance.</p>'}`);
 }
 
+// The request in progress or waiting for a yes. Not saved, and dropped when another job opens.
+let asked = { jobId: '', busy: false, error: '', proposal: null };
+
+/** What the AI wants to put in the boxes, in words, for the person to check first. */
+function reviewHtml({ next, notes }, j) {
+  const u = j.units === 'm' ? 'm' : 'ft', has = (v) => String(v ?? '').trim() !== '';
+  const endText = (p) => [has(p.p) ? `Point ${p.p}` : '', has(p.n) || has(p.e) ? `N ${p.n || '?'}, E ${p.e || '?'}` : 'no coordinates', has(p.z) ? `el ${p.z}` : 'no elevation'].filter(Boolean).join(' · ');
+  const elev = (o) => (o.elev === 'line' ? `<b>follows the line</b>${has(o.dz) ? ` ${esc(o.dz)} ${u}` : ''}`
+    : has(o.z1) ? `its own, ${esc(o.z1)}${has(o.z2) ? ` to ${esc(o.z2)} at B` : ', level'}` : 'left blank');
+  const rows = [['Start (A)', esc(endText(next.a))], ['End (B)', esc(endText(next.b))],
+    ...next.offsets.map((o, i) => [`Offset ${i + 1}`, `${esc(has(o.dist) ? o.dist : '?')} ${u} ${{ L: 'left', R: 'right' }[o.side] || '<b>side?</b>'}<br>Elevation: ${elev(o)}`]),
+    ...[['Every', next.interval, u], ['Past each end', next.extend, u], ['Other distances', next.others, u], ['First point #', next.start, ''], ['Description', next.code, '']]
+      .filter(([, v]) => has(v)).map(([k, v, unit]) => [k, `${esc(v)} ${unit}`])];
+  return `<div class="os stack" style="gap:10px"><b>Check this before using it</b>
+    ${notes.map((t) => `<div class="notice">${esc(t)}</div>`).join('')}
+    <table><tbody>${rows.map(([k, v]) => `<tr><td class="t small muted">${k}</td><td class="t" style="white-space:normal">${v}</td></tr>`).join('')}</tbody></table>
+    <div class="row"><button class="primary" data-os="ai-use">Use these</button><button data-os="ai-drop">Cancel</button></div></div>`;
+}
+
+function askHtml(j, cfg) {
+  const who = AI_PROVIDERS[cfg.provider];
+  return `${asked.error ? `<div class="notice err">${esc(asked.error)}</div>` : ''}
+    ${asked.proposal ? reviewHtml(asked.proposal, j) : `<div class="row"><button class="primary" data-os="ai-ask"${asked.busy ? ' disabled' : ''}>${asked.busy ? 'Working on it…' : 'Fill in the boxes'}</button></div>
+    <p class="hint" style="margin:0">Goes to ${who.company} with your API key. You check it before anything changes.</p>`}`;
+}
+
 export function renderLineOffsets($main, { job: j, state: st, save, toast, addPoints, offerFile, inFrame }) {
   ensureCss();
   defaults(st);
@@ -134,9 +162,16 @@ export function renderLineOffsets($main, { job: j, state: st, save, toast, addPo
       <p class="hint" style="margin:0">Not tied to the slope of the line. One elevation makes the whole offset level.</p>`}
   </div>`;
 
+  const cfg = loadAi();
+  if (asked.jobId !== j.id) asked = { jobId: j.id, busy: false, error: '', proposal: null };
+  const helper = aiReady(cfg) ? `<div class="panel stack"><h3>Ask for offsets</h3>
+      <label>Say what you want in plain words<textarea id="os-ask" rows="3">${esc(st.ask || '')}</textarea></label><div class="stack" id="os-ai">${askHtml(j, cfg)}</div></div>`
+    : `<p class="hint" style="margin:0">${cfg.on ? 'The AI helper is on but has no API key. <a href="#settings">Add it in Settings</a>.' : 'Want to ask in plain words? <a href="#settings">Turn on the AI helper in Settings</a>.'}</p>`;
+
   $main.innerHTML = `<div class="split" id="offset-view">
     <div class="stack">
       <div><div class="eyebrow">COGO</div><h1>Line offsets</h1></div>
+      ${helper}
       <div class="panel stack"><div class="row between"><h3>Line</h3><button class="ghost small-btn" data-os="swap">Swap A and B</button></div>
         ${end('a', 'Start (A)')}${end('b', 'End (B)')}
         <datalist id="os-points">${allPoints(j).slice(0, 500).map((p) => `<option value="${esc(p.name)}">${esc(p.desc || '')}</option>`).join('')}</datalist></div>
@@ -163,7 +198,26 @@ export function renderLineOffsets($main, { job: j, state: st, save, toast, addPo
   const put = (path, v) => { const ks = path.split('.'), k = ks.pop(); ks.reduce((o, x) => o[x], st)[k] = v; };
   show();
 
+  const showAsk = () => { const el = root.querySelector('#os-ai'); if (el && root.isConnected) el.innerHTML = askHtml(j, cfg); };
+  const ask = async () => {
+    const words = String(st.ask || '').trim();
+    if (!words || asked.busy) { if (!words) root.querySelector('#os-ask').focus(); return; }
+    const mine = asked = { jobId: j.id, busy: true, error: '', proposal: null };
+    showAsk();
+    try {
+      const answer = await askAi(cfg, { system: offsetPrompt(j.units), text: words, schema: OFFSET_SCHEMA, name: 'line_offsets' });
+      mine.proposal = offsetProposal(answer, st, { units: u, find: (n) => findPoint(j, n) });
+    } catch (e) {
+      if (!(e instanceof AiError)) console.error(e);
+      mine.error = e instanceof AiError ? e.message : 'The app could not use that answer. Try again.';
+    }
+    mine.busy = false;
+    // The screen may have been redrawn while waiting, so update whichever one is showing now
+    if (asked === mine) { const el = document.getElementById('os-ai'); if (el) el.innerHTML = askHtml(j, cfg); }
+  };
+
   root.addEventListener('input', (e) => {
+    if (e.target.id === 'os-ask') { st.ask = e.target.value; save(); return; }
     const path = e.target.dataset.of;
     if (!path) return;
     put(path, e.target.value);
@@ -187,6 +241,9 @@ export function renderLineOffsets($main, { job: j, state: st, save, toast, addPo
     if (!b) return;
     if (b.dataset.oseg) { put(b.dataset.oseg, b.dataset.val); rerender(); return; }
     const act = b.dataset.os;
+    if (act === 'ai-ask') { ask(); return; }
+    if (act === 'ai-drop') { asked.proposal = null; showAsk(); return; }
+    if (act === 'ai-use') { Object.assign(st, asked.proposal.next); asked.proposal = null; rerender(); toast('Boxes filled in'); return; }
     if (act === 'swap') { [st.a, st.b] = [st.b, st.a]; rerender(); }
     if (act === 'add') {
       const last = st.offsets[st.offsets.length - 1];
