@@ -64,6 +64,8 @@ const ASSETS = [
   'js/grade.js',
   'js/import-view.js',
   'js/inbox.js',
+  'js/kmz.js',
+  'js/kmz-view.js',
   'js/level.js',
   'js/live-sheet.js',
   'js/lsq.js',

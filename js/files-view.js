@@ -3,7 +3,7 @@
 // and the callbacks below. js/files.js holds the data rules.
 //
 // ctx = { job, state, save(), toast(msg), offerFile(name, text, mime),
-//         copyToPoints(points, fileName) -> { added, replaced }, importFile() }
+//         saveKmz(file), copyToPoints(points, fileName) -> { added, replaced }, importFile() }
 
 import { sortedFiles, searchFiles, SOURCES } from './files.js';
 import { pointsToCSV } from './traverse.js';
@@ -82,6 +82,7 @@ function fileHTML(j, f, st) {
     <div class="panel stack">
       <div class="fl-actions">
         <button data-fl="csv">Download CSV</button>
+        ${f.points.length ? '<button data-fl="kmz">Save KMZ</button>' : ''}
         <button data-fl="copy">Copy into Points list</button>
         <button class="ghost" data-fl="rename">Rename</button>
         ${confirm ? '<button class="danger" data-fl="delete-yes">Yes, delete this file</button><button class="ghost" data-fl="delete-no">Keep it</button>' : '<button class="ghost" data-fl="delete">Delete</button>'}
@@ -114,6 +115,7 @@ function wire($main, ctx) {
       case 'open': Object.assign(st, { open: b.dataset.id, renaming: '', confirmDelete: '' }); again(); window.scrollTo?.(0, 0); return;
       case 'back': Object.assign(st, { open: '', renaming: '', confirmDelete: '' }); again(); return;
       case 'csv': if (f) ctx.offerFile(/\.csv$/i.test(f.name) ? f.name : `${f.name.replace(/\.[a-z0-9]{1,5}$/i, '')}.csv`, pointsToCSV(f.points, j.coordDecimals ?? 3), 'text/csv'); return;
+      case 'kmz': if (f) ctx.saveKmz(f); return;
       case 'copy': if (f) { const r = ctx.copyToPoints(f.points, f.name); ctx.toast(`Points list: ${r.added} added, ${r.replaced} updated`); } return;
       case 'rename': st.renaming = st.renaming === f?.id ? '' : f?.id; again(); root.ownerDocument.getElementById('fl-name')?.select(); return;
       case 'rename-save': {
