@@ -21,6 +21,7 @@ import { renderSettings } from './settings-view.js';
 import { renderGrade, gradePdf } from './grade-view.js';
 import { renderImport } from './import-view.js';
 import { renderFiles, filesIcon } from './files-view.js';
+import { openKmzDialog } from './kmz-view.js';
 import { renderMonuments, monumentsIcon } from './monuments-view.js';
 import { makeFile, allPoints, findPoint } from './files.js';
 import { startJob, hasWork, workSummary, jobTitle, sortJobs, filterJobs } from './jobs.js';
@@ -202,18 +203,23 @@ function openPdfDialog(kind) {
   });
 }
 
-/** Download a PDF, or open it in a new tab when downloads are blocked. */
-function offerPDF(name, bytes) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+/** Download a PDF (or other file made of bytes), or open it in a new tab when downloads are blocked. */
+function offerPDF(name, bytes, mime = 'application/pdf') {
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
   if (inFrame) {
     const w = window.open(url, '_blank');
-    if (!w) toast('Allow pop-ups to open the PDF');
+    if (!w) toast('Allow pop-ups to open the file');
   } else {
     const a = Object.assign(document.createElement('a'), { href: url, download: name });
     document.body.appendChild(a); a.click(); a.remove();
     toast(`Saved ${name}`);
   }
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+/** Save points as a KMZ for Google Earth. `file` is the imported file they came from, if any. */
+function openKmz(points, name, file) {
+  openKmzDialog({ job: job(), points, name, file, save: () => persist(true), toast, offerBytes: offerPDF });
 }
 
 // ---------- routing ----------
@@ -379,6 +385,7 @@ function saveFile(rec) {
 function viewFiles() {
   renderFiles($main, {
     job: job(), state: filesState, save: () => persist(true), toast, offerFile,
+    saveKmz: (f) => openKmz(f.points, f.name.replace(/\.[a-z0-9]{1,5}$/i, ''), f.id),
     copyToPoints: (pts, from) => upsertPoints(pts.map((p) => ({ ...p, src: 'file', from }))), importFile: () => go('import'),
   });
 }
@@ -1941,7 +1948,7 @@ function viewPoints() {
   <div class="stack">
     <div class="row between"><div><div class="eyebrow">${j.quick ? 'Quick work' : esc(j.name)}</div><h1>Points</h1>
       <p class="small muted" style="margin:4px 0 0">This job's own points: keyed in, measured, or worked out in COGO.</p></div>
-      <div class="row"><button data-act="pts-csv">${inFrame ? 'Get' : 'Download'} CSV</button>${j.points.length ? '<button data-act="pdf" data-kind="pts">Save PDF</button>' : ''}</div></div>
+      <div class="row"><button data-act="pts-csv">${inFrame ? 'Get' : 'Download'} CSV</button>${j.points.length ? '<button data-act="pdf" data-kind="pts">Save PDF</button><button data-act="pts-kmz">Save KMZ</button>' : ''}</div></div>
     <div class="panel stack" id="pt-form">
       <h3>${edit ? `Edit point ${esc(edit.name)}` : 'Key in a point'}</h3>
       <div class="grid3 pt-entry">
@@ -2224,6 +2231,7 @@ $main.addEventListener('click', async (e) => {
     case 'pt-cancel': ui.ptEdit = null; viewPoints(); break;
     case 'pt-filter': ui.ptFilter = btn.dataset.g; viewPoints(); break;
     case 'del-pt': { const p = j.points[+btn.dataset.i]; j.points.splice(+btn.dataset.i, 1); if (p && String(p.name) === String(ui.ptEdit)) ui.ptEdit = null; persist(true); viewPoints(); break; }
+    case 'pts-kmz': openKmz(j.points, j.quick ? 'Points' : j.name, ''); break;
     case 'pts-csv': offerFile(`${j.name.replace(/[^\w-]+/g, '_')}_points.csv`, pointsToCSV(j.points, j.coordDecimals ?? 3), 'text/csv'); break;
   }
 });

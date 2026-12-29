@@ -66,19 +66,26 @@ export function isMonumentCode(desc) {
 }
 
 // ---------- photo lat/long -> job coordinates ----------
-const R = 6378137;
 const D = Math.PI / 180;
 const unitM = (u) => (u === 'm' ? 1 : US_FT); // the job's own units (feet are near enough either way for a fit)
 
-/** A flat local plane (meters east/north) around a center, good for a job site. */
-const local = (g, c) => ({ x: (g.lon - c.lon) * D * R * Math.cos(c.lat * D), y: (g.lat - c.lat) * D * R });
+/**
+ * A flat local plane (meters east/north) around a center, good for a job site.
+ * Uses the ellipsoid's own radii there; a plain sphere is off by up to 3 ft in 1,000.
+ */
+const radii = (lat) => {
+  const e2 = 0.00669438002290, w = 1 - e2 * Math.sin(lat * D) ** 2;
+  return { m: 6378137 * (1 - e2) / w ** 1.5, p: (6378137 / Math.sqrt(w)) * Math.cos(lat * D) };
+};
+const local = (g, c) => { const r = radii(c.lat); return { x: (g.lon - c.lon) * D * r.p, y: (g.lat - c.lat) * D * r.m }; };
+const unlocal = (q, c) => { const r = radii(c.lat); return { lat: c.lat + q.y / r.m / D, lon: c.lon + q.x / r.p / D }; };
 
 /**
  * Fit photo lat/long to job coordinates from monuments already matched to a shot.
  * pairs = [{ lat, lon, n, e }] with n/e in the job's units.
  * One pair: shift only (grid north is taken as true north). Two or more: shift and
  * rotation, with the scale fixed by the job's units, since phone GPS is too rough
- * to fit a scale. Returns { n: pairs used, rot (deg), rms (job units), map(lat, lon) } or null.
+ * to fit a scale. Returns { n: pairs used, rot (deg), rms (job units), map(lat, lon), unmap(n, e) } or null.
  */
 export function fitLocal(pairs, units = 'ft') {
   const ok = (pairs || []).filter((p) => [p.lat, p.lon, p.n, p.e].every(Number.isFinite));
@@ -102,9 +109,13 @@ export function fitLocal(pairs, units = 'ft') {
     const q = local({ lat, lon }, c), x = q.x * k - ue, y = q.y * k - un;
     return { e: we + x * cos - y * sin, n: wn + x * sin + y * cos };
   };
+  const unmap = (n, e) => {
+    const x = e - we, y = n - wn;
+    return unlocal({ x: (x * cos + y * sin + ue) / k, y: (y * cos - x * sin + un) / k }, c);
+  };
   const res = ok.map((p) => { const g = map(p.lat, p.lon); return Math.hypot(g.n - p.n, g.e - p.e); });
   const rms = ok.length > 1 ? Math.sqrt(res.reduce((s, r) => s + r * r, 0) / ok.length) : NaN;
-  return { n: ok.length, rot: th / D, rms, rotated: th !== 0, map };
+  return { n: ok.length, rot: th / D, rms, rotated: th !== 0, map, unmap };
 }
 
 /** Monuments matched to a point that has coordinates, with their GPS: the pairs for fitLocal. */
