@@ -718,7 +718,6 @@ function renderResults() {
     ${r.warnings.map((w) => `<div class="notice">${esc(w)}</div>`).join('')}
     ${ang && ang.measuredSum != null ? `<p class="small muted" style="margin:0">Angle sum ${formatDMS(ang.measuredSum, 1)}, should be ${ang.expectedSum}°00'00" for ${ang.count} sides.</p>` : ''}
     <p class="hint" style="margin:0">Precision and misclosure are after the angles are balanced. Good is 1:10,000 or better and Fair is 1:5,000 or better. Check the standard your state or client requires.</p>
-    ${sketch({ kind: r.kind, points: mode === 'lsq' && ls ? ls.points : r.points })}
 
     <h3>Unadjusted</h3>
     <p class="hint" style="margin:0">As measured: no angle balancing and no adjustment.</p>
@@ -823,28 +822,36 @@ function travSheetHTML(raw, r = null, ls = null) {
   if (t.method === 'anglesRight' && typed(t.closeAngle)) setup.push(['Closing angle', angText(t.closeAngle), 'ca']);
   const ang = r?.angular;
   const area = ls ? ls.area : r?.area;
-  return `<div class="panel stack">
+  const cols = [27, 43, 30];
+  // Long point names go one to a line, written smaller so they stay in their column
+  const small = (n) => (n.length > 8 ? ` style="font-size:${Math.max(0.6, 7.6 / n.length).toFixed(2)}em${n.length < 16 ? ';white-space:nowrap' : ''}"` : '');
+  const courseName = (i) => {
+    const from = names[i] || '', to = names[i + 1] || '';
+    return `${from}${to}`.length <= 8 ? v(`c${i}c`, `${from} – ${to}`)
+      : `<span class="fs-under"${small(from)}>${v(`c${i}c`, from)}</span><span class="fs-under"${small(`– ${to}`)}>${v(`c${i}t`, `– ${to}`)}</span>`;
+  };
+  const line = (k, key, x, cls) => liveSheet.sheetLine(k, v(key, x), cls);
+  const [grade, gradeText] = r ? precisionClass(r.precision) : ['', ''];
+  return `<div class="stack fs-wrap">
     ${liveSheet.sheetTitle()}
-    <div class="paper">
-      ${liveSheet.sheetHead(`Traverse · ${typed(t.name) || 'Untitled'}`, liveSheet.sheetJobLine(j, [`${isLoop ? 'Closed loop' : 'Connecting'}, ${methodName(t.method).toLowerCase()}`, u]))}
-      <div class="paper-grid">${setup.map(([k, x, key]) => `<span>${esc(k)}</span>${v(key, x)}`).join('')}</div>
-      <div class="scroll"><table class="paper-pipes"><thead><tr><th>Course</th>${angleCol ? `<th>${angleHead}</th>` : ''}<th>${dirLabel(j)}</th><th>Dist.</th></tr></thead><tbody>
+    ${liveSheet.sheetBook(typed(t.name) || 'Traverse', liveSheet.sheetJobLine(j, [`${isLoop ? 'Closed loop' : 'Connecting'}, ${methodName(t.method).toLowerCase()}`, u]).replaceAll(' · ', ', '), `
+      ${setup.map(([k, x, key]) => line(k, key, x)).join('')}
+      <table>${liveSheet.sheetCols(cols)}<thead><tr><th><u>Course</u></th><th>${angleCol ? `<u>${angleHead}</u><span class="fs-under">${dirLabel(j)}</span>` : `<u>${dirLabel(j)}</u>`}</th><th><u>Dist., ${u}</u></th></tr></thead><tbody>
         ${t.rows.map((x, i) => {
           const c = course(i);
-          return `<tr><td>${v(`c${i}c`, `${names[i] || ''}–${names[i + 1] || ''}`)}</td>
-            ${angleCol ? `<td>${v(`c${i}a`, angText(x.angle))}</td><td>${v(`c${i}d`, c ? fmtDir(j, c.az) : '')}</td>` : `<td>${v(`c${i}d`, dirText(x.dir))}</td>`}
+          return `<tr><td>${courseName(i)}</td>
+            <td>${angleCol ? `${v(`c${i}a`, angText(x.angle))}<span class="fs-under">${v(`c${i}d`, c ? fmtDir(j, c.az) : '')}</span>` : v(`c${i}d`, dirText(x.dir))}</td>
             <td>${v(`c${i}l`, distText(x.dist))}</td></tr>`;
         }).join('')}
-      </tbody></table></div>
-      <div class="paper-st"><div class="paper-grid">
-        ${angleCol ? `<span>Angular misclosure</span>${v('am', ang ? formatSeconds(ang.misclosure) : r && !ang ? 'No check' : '')}` : ''}
-        <span>Linear misclosure</span>${v('lm', r ? `${fx(r.linear, cd)} ${u}` : '')}
-        <span>Total length</span>${v('tl', r ? `${fx(r.perimeter, cd)} ${u}` : '')}
-        <span>Precision</span>${v('pr', r ? precisionText(r.precision) : '')}
-        ${isLoop ? `<span>Area</span>${v('ar', area != null ? areaText(j, area) : '')}` : ''}
-      </div></div>
-      ${!r ? '<div class="small muted" style="font-family:var(--f-body)">Directions and the closure fill in when every course has its angle and distance.</div>' : ''}
-    </div>
+      </tbody></table>
+      ${line('Total length', 'tl', r ? `${fx(r.perimeter, cd)} ${u}` : '', 'fs-gap')}
+      ${angleCol ? line('Angular misclosure', 'am', ang ? formatSeconds(ang.misclosure) : r && !ang ? 'No check' : '') : ''}
+      ${line('Linear misclosure', 'lm', r ? `${fx(r.linear, cd)} ${u}` : '')}
+      ${isLoop ? line('Area', 'ar', area != null ? areaText(j, area) : '') : ''}
+      ${line('Precision', 'pr', r ? precisionText(r.precision) : '', grade ? `fs-ringed ${grade}` : '')}
+      ${r ? `<div class="fs-verdict ${grade}">${gradeText}${grade === 'good' ? ' ✓' : grade === 'bad' ? ' ✗' : ''}</div>
+      ${sketch({ kind: r.kind, points: ls ? ls.points : r.points })}`
+        : '<div class="fs-soft">Directions and the closure fill in when every course is complete.</div>'}`, cols)}
   </div>`;
 }
 
@@ -880,17 +887,25 @@ function sketch(r) {
   if (r.kind === 'loop') pts.push(pts[0]);
   const ns = pts.map((p) => p.n), es = pts.map((p) => p.e);
   const minN = Math.min(...ns), maxN = Math.max(...ns), minE = Math.min(...es), maxE = Math.max(...es);
-  const W = 600, H = 300, pad = 34;
+  const W = 400, H = 320, pad = 48;
   const s = Math.min((W - 2 * pad) / Math.max(maxE - minE, 1e-6), (H - 2 * pad) / Math.max(maxN - minN, 1e-6));
   const ox = (W - s * (maxE - minE)) / 2, oy = (H - s * (maxN - minN)) / 2;
   const X = (e) => ox + (e - minE) * s, Y = (n) => H - oy - (n - minN) * s;
   const path = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.e).toFixed(1)},${Y(p.n).toFixed(1)}`).join(' ');
+  // Each name goes on the outside of the figure, clear of the lines
+  const label = (p) => {
+    const dx = X(p.e) - W / 2, dy = Y(p.n) - H / 2, len = Math.hypot(dx, dy) || 1;
+    return `x="${(X(p.e) + 10 * dx / len).toFixed(1)}" y="${(Y(p.n) + 7 + 15 * dy / len).toFixed(1)}" text-anchor="${dx < -0.4 * len ? 'end' : dx > 0.4 * len ? 'start' : 'middle'}"`;
+  };
   return `<svg class="sketch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sketch of the adjusted traverse">
-    <path d="${path}" fill="${r.kind === 'loop' ? 'var(--accent-soft)' : 'none'}" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
-    ${r.points.map((p) => `<g><circle cx="${X(p.e).toFixed(1)}" cy="${Y(p.n).toFixed(1)}" r="5" fill="var(--ink)"/><text x="${(X(p.e) + 8).toFixed(1)}" y="${(Y(p.n) - 8).toFixed(1)}" font-family="var(--f-data)" font-size="14" fill="var(--ink)">${esc(p.name)}</text></g>`).join('')}
-    <g transform="translate(${W - 24},26)"><path d="M0,-14 L6,6 L0,2 L-6,6 Z" fill="var(--muted)"/><text y="20" text-anchor="middle" font-size="12" font-weight="700" fill="var(--muted)" font-family="var(--f-body)">N</text></g>
+    <defs>${liveSheet.PENCIL}</defs>
+    <path d="${path}" fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-linejoin="round" filter="url(#pencil)"/>
+    ${r.points.map((p) => `<g><circle cx="${X(p.e).toFixed(1)}" cy="${Y(p.n).toFixed(1)}" r="5" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/><text ${label(p)}>${esc(p.name)}</text></g>`).join('')}
+    ${sketchNorth(W)}
   </svg>`;
 }
+/** A north arrow drawn by hand in the top right corner of a sketch. */
+const sketchNorth = (W) => `<g transform="translate(${W - 20},14)" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round"><path d="M0,40 L0,0 M-6,10 L0,0 L6,10"/><text y="58" text-anchor="middle">N</text></g>`;
 
 function reportText() {
   const j = job(), t = trav(), r = lastResult;
@@ -1267,9 +1282,8 @@ function renderSewerResults() {
   if (!el) return;
   const d = j.units === 'm' ? 3 : 2;
   el.innerHTML = `
+  <div class="stack fs-wrap">${liveSheet.sheetTitle()}${sewerSheetHTML(reduced, runs)}</div>
   <div class="panel stack">
-    <div class="row between"><h3>Live sheet</h3><span class="small muted">Fills in as you type</span></div>
-    ${sewerSheetHTML(reduced, runs)}
     <h3>Pipe runs</h3>
     ${runs.length ? `<div class="scroll"><table>
       <thead><tr><th>Flow</th><th>Pipe</th><th class="n">Up inv</th><th class="n">Down inv</th><th class="n">Length</th><th class="n">Slope</th></tr></thead>
@@ -1296,38 +1310,31 @@ function sewerSheetHTML(reduced, runs) {
   const j = job(), x = sew(), u = unit(j);
   const d = j.units === 'm' ? 3 : 2;
   const v = (k, val) => liveSheet.sheetVal(k, val);
-  const typeName = structureLabel;
-  const sysName = sheetSystem(x);
-  return `<div class="paper">
-    <div class="paper-head">
-      <div><b>Sewer measure down</b>${sysName ? ` · ${esc(sysName)}` : ''}</div>
-      <div class="small">${esc(x.name)}${j.quick ? '' : ` · ${esc(j.name)}${j.client ? ' (' + esc(j.client) + ')' : ''}`} · ${new Date().toLocaleDateString()} · ${u}</div>
-    </div>
+  const cols = [15, 28, 27, 30];
+  const line = (k, key, val, cls) => liveSheet.sheetLine(k, v(key, val), cls);
+  const elev = (z) => (Number.isFinite(z) ? fx(z, d) : '');
+  // Feet and inches go on the line under the decimal feet
+  const inches = (md) => (j.units === 'ft' && Number.isFinite(md) ? `<span class="fs-under">${esc(feetInches(md))}</span>` : '');
+  return liveSheet.sheetBook(x.name || 'Sewer measure down', liveSheet.sheetJobLine(j, [sheetSystem(x), 'Measure down', u]).replaceAll(' · ', ', '), `
     ${reduced.map((r, si) => {
       const st = x.structures[si];
       const pipes = r.pipes.filter((p) => has(p.md) || has(p.size) || has(p.material) || has(p.to) || has(p.dir));
-      return `<div class="paper-st">
-        <div class="paper-title">${v(`s${si}n`, r.name || '')} <span class="muted">${esc(typeName(st.type))}</span></div>
-        <div class="paper-grid">
-          <span>Rim elevation</span>${v(`s${si}rim`, Number.isFinite(r.rim) ? fx(r.rim, d) + (r.rimSource === 'point' ? ' (pt)' : '') : '')}
-          <span>Measure down to invert</span>${v(`s${si}md`, Number.isFinite(r.sumpMd) ? mdText(j, r.sumpMd) : '')}
-          <span>Invert elevation</span>${v(`s${si}ie`, Number.isFinite(r.sumpElev) ? fx(r.sumpElev, d) : '')}
-        </div>
-        ${pipes.length ? `<div class="scroll"><table class="paper-pipes"><thead><tr><th>Dir.</th><th>Pipe</th><th>Measure down</th><th>Invert elev.</th><th>To</th></tr></thead><tbody>
+      return `<div class="fs-name${si ? ' fs-gap' : ''}">${v(`s${si}n`, r.name || '')} <small>${esc(structureLabel(st.type))}</small></div>
+        ${line('Rim elev.', `s${si}rim`, elev(r.rim) + (Number.isFinite(r.rim) && r.rimSource === 'point' ? ' (pt)' : ''))}
+        ${line('MD to invert', `s${si}md`, Number.isFinite(r.sumpMd) ? mdText(j, r.sumpMd) : '')}
+        ${line('Invert elev.', `s${si}ie`, elev(r.sumpElev))}
+        ${pipes.length ? `<table>${liveSheet.sheetCols(cols)}<thead><tr><th><u>Dir.</u></th><th><u>Pipe</u></th><th><u>MD</u></th><th><u>Inv. elev.</u></th></tr></thead><tbody>
           ${pipes.map((p) => `<tr>
             <td>${v(`s${si}p${p.index}d`, p.dir || '')}</td>
-            <td>${v(`s${si}p${p.index}s`, [p.size ? p.size + '"' : '', p.material].filter(Boolean).join(' '))}</td>
-            <td>${v(`s${si}p${p.index}m`, Number.isFinite(p.mdValue) ? mdText(j, p.mdValue) : '')}</td>
-            <td>${v(`s${si}p${p.index}i`, Number.isFinite(p.invert) ? fx(p.invert, d) : '')}</td>
-            <td>${v(`s${si}p${p.index}t`, p.to || '')}</td></tr>`).join('')}
-        </tbody></table></div>` : '<div class="small muted">No pipes entered yet</div>'}
-        <div class="paper-notes"><span>Notes</span>${st.notes ? `<span class="val" data-k="s${si}no">${esc(st.notes)}</span>` : `<span class="blank wide" data-k="s${si}no"></span>`}</div>
-      </div>`;
+            <td>${v(`s${si}p${p.index}s`, [p.size ? p.size + '"' : '', p.material].filter(Boolean).join(' '))}${p.to ? `<span class="fs-under">to ${v(`s${si}p${p.index}t`, p.to)}</span>` : ''}</td>
+            <td>${v(`s${si}p${p.index}m`, Number.isFinite(p.mdValue) ? fixed(p.mdValue, d) : '')}${inches(p.mdValue)}</td>
+            <td>${v(`s${si}p${p.index}i`, elev(p.invert))}</td></tr>`).join('')}
+        </tbody></table>` : '<div class="fs-soft">No pipes entered yet</div>'}
+        ${liveSheet.sheetLine('Notes', v(`s${si}no`, st.notes), 'fs-note')}`;
     }).join('')}
-    ${runs.length ? `<div class="paper-st"><div class="paper-title">Pipe runs</div>
-      ${runs.map((r, i) => `<div class="small" style="margin:2px 0">${esc(r.from)} ${Number.isFinite(r.fall) && !r.flat ? '→' : '–'} ${esc(r.to)} &nbsp; Up ${v(`r${i}u`, Number.isFinite(r.upInv) ? fx(r.upInv, d) : '')} Down ${v(`r${i}d`, Number.isFinite(r.downInv) ? fx(r.downInv, d) : '')} Slope ${v(`r${i}s`, Number.isFinite(r.slope) ? fixed(r.slope * 100, 2) + '%' : '')}</div>`).join('')}
-    </div>` : ''}
-  </div>`;
+    ${runs.length ? `<div class="fs-name fs-gap">Pipe runs</div>
+      ${runs.map((r, i) => `<div class="fs-run">${esc(r.from)} ${Number.isFinite(r.fall) && !r.flat ? '→' : '–'} ${esc(r.to)}</div>
+        <div class="fs-run fs-in"><span>Up ${v(`r${i}u`, elev(r.upInv))}</span> <span>Down ${v(`r${i}d`, elev(r.downInv))}</span> <span>Slope ${v(`r${i}s`, Number.isFinite(r.slope) ? fixed(r.slope * 100, 2) + '%' : '')}</span></div>`).join('')}` : ''}`, cols);
 }
 
 function sewerReportText() {
@@ -1505,12 +1512,12 @@ function renderTieResults() {
   const g = tieGeometry(cp.ties, cp);
   const tagged = j.photos.filter((ph) => ph.tag && ph.tag.trim().toUpperCase() === String(cp.name).trim().toUpperCase());
   el.innerHTML = `
-  <div class="panel stack">
-    <h3>Sketch</h3>
-    ${tieSketch(cp, g)}
-    ${g.some((t) => t.guessed) ? '<p class="hint" style="margin:0">Dashed ties have no direction, so they are placed around the point.</p>' : ''}
+  <div class="stack fs-wrap">
     ${liveSheet.sheetTitle('Tie sheet')}
-    ${tieSheetHTML(cp)}
+    ${tieSheetHTML(cp, g)}
+    ${g.some((t) => t.guessed) ? '<p class="hint" style="margin:0">Dashed ties have no direction, so they are placed around the point.</p>' : ''}
+  </div>
+  <div class="panel stack">
     ${cp.geo ? `<div class="row no-print">${mapButtons(cp.geo)}</div>` : ''}
     ${tagged.length ? `<h3>Photos</h3><div class="thumbs">${tagged.map((ph) => `<button class="thumb" data-act="view-photo" data-id="${esc(ph.id)}"><img data-thumb="${esc(ph.id)}" alt="${esc(ph.caption || 'Photo')}"></button>`).join('')}</div>` : ''}
     <div class="row no-print">
@@ -1526,56 +1533,70 @@ function renderTieResults() {
 }
 
 /** The control point's tie sheet as a field book page that fills in as you type. Same content as tieSheetText. */
-function tieSheetHTML(cp) {
+function tieSheetHTML(cp, g) {
   const j = job(), u = unit(j);
   const v = liveSheet.sheetVal;
   const t = (x) => String(x ?? '').trim();
   const ties = cp.ties.map((x, i) => ({ x, i, r: resolveTie(cp, x) }));
   const anyCalc = ties.some(({ r }) => r.distSrc === 'computed' || tieCheckText(r));
-  return `<div class="paper">
-    ${liveSheet.sheetHead(`Control point ${t(cp.name)}`, liveSheet.sheetJobLine(j, [u]))}
-    <div class="paper-grid">
-      <span>Mark</span>${v('mk', t(cp.mark))}
-      <span>Northing</span>${v('n', t(cp.n))}
-      <span>Easting</span>${v('e', t(cp.e))}
-      <span>Elevation</span>${v('z', t(cp.z))}
-      <span>Location</span>${v('loc', t(cp.location), { wide: true })}
-      <span>Lat/long</span>${v('geo', cp.geo ? formatLatLon(cp.geo) : '')}
-    </div>
-    <div class="paper-st"><div class="paper-title">Ties</div>
-      <div class="scroll"><table class="paper-pipes"><thead><tr><th>#</th><th>Object</th><th>Distance</th><th>Direction</th></tr></thead><tbody>
-        ${ties.map(({ x, i, r }) => {
-          const tags = [r.distSrc === 'computed' ? 'calc' : '', tieCheckText(r), t(x.pt) ? `to pt ${t(x.pt)}` : ''].filter(Boolean);
-          return `<tr><td>${i + 1}</td><td class="wrap">${v(`t${i}o`, t(x.object))}</td><td>${v(`t${i}d`, Number.isFinite(r.dist) ? `${fixed(r.dist, 2)} ${u}` : '')}</td><td>${v(`t${i}r`, tieDirText(x, r, j.dirMode))}</td></tr>
-            ${tags.length ? `<tr><td></td><td colspan="3" class="small muted" data-k="t${i}x">${esc(tags.join('; '))}</td></tr>` : ''}`;
-        }).join('')}
-      </tbody></table></div>
-      ${anyCalc ? '<div class="small muted">calc = computed by inverse from coordinates; diff = measured minus calc</div>' : ''}
-    </div>
-    <div class="paper-notes"><span>Notes</span>${v('no', t(cp.notes), { wide: true })}</div>
-  </div>`;
+  const cols = [43, 22, 35];
+  const line = (k, key, x, cls) => liveSheet.sheetLine(k, v(key, t(x)), cls);
+  return liveSheet.sheetBook(`Control point ${t(cp.name)}`, liveSheet.sheetJobLine(j, [u]).replaceAll(' · ', ', '), `
+    ${line('Mark', 'mk', cp.mark)}
+    ${line('Northing', 'n', cp.n)}
+    ${line('Easting', 'e', cp.e)}
+    ${line('Elevation', 'z', cp.z)}
+    ${line('Location', 'loc', cp.location, 'fs-note')}
+    ${line('Lat/long', 'geo', cp.geo ? formatLatLon(cp.geo) : '', 'fs-note')}
+    <table>${liveSheet.sheetCols(cols)}<thead><tr><th><u>Tie to</u></th><th><u>Dist., ${u}</u></th><th><u>Direction</u></th></tr></thead><tbody>
+      ${ties.map(({ x, i, r }) => {
+        const tags = [r.distSrc === 'computed' ? 'calc' : '', tieCheckText(r), t(x.pt) ? `to pt ${t(x.pt)}` : ''].filter(Boolean);
+        return `<tr><td>${i + 1}. ${v(`t${i}o`, t(x.object))}</td><td>${v(`t${i}d`, Number.isFinite(r.dist) ? fixed(r.dist, 2) : '')}</td><td>${v(`t${i}r`, tieDirText(x, r, j.dirMode))}</td></tr>
+          ${tags.length ? `<tr><td colspan="3" class="fs-tags">${v(`t${i}x`, tags.join('; '))}</td></tr>` : ''}`;
+      }).join('')}
+    </tbody></table>
+    ${anyCalc ? '<div class="fs-soft">calc = by inverse from coordinates; diff = measured minus calc</div>' : ''}
+    ${line('Notes', 'no', cp.notes, 'fs-note')}
+    ${tieSketch(cp, g)}`, cols);
+}
+
+/** A name split over two short lines for the sketch. */
+function nameLines(name, max = 16) {
+  if (name.length <= max) return [name];
+  const at = name.lastIndexOf(' ', max), cut = at > 0 ? at : max;
+  const rest = name.slice(cut).trim();
+  return [name.slice(0, cut), rest.length > max ? `${rest.slice(0, max - 1)}…` : rest];
 }
 
 function tieSketch(cp, g) {
-  const W = 360, H = 300, c = { x: W / 2, y: H / 2 };
-  const maxD = Math.max(1, ...g.map((t) => t.distValue));
-  const sc = (Math.min(W, H) / 2 - 46) / maxD;
-  const X = (e) => c.x + e * sc, Y = (n) => c.y - n * sc;
+  const W = 400, H = 320;
+  // Fit the point and its ties on the page, leaving room at the sides for the names
+  const es = [0, ...g.map((t) => t.e)], ns = [0, ...g.map((t) => t.n)];
+  const minE = Math.min(...es), maxE = Math.max(...es), minN = Math.min(...ns), maxN = Math.max(...ns);
+  const sc = Math.min((W - 250) / Math.max(maxE - minE, 1e-6), (H - 100) / Math.max(maxN - minN, 1e-6));
+  const X = (e) => W / 2 + (e - (minE + maxE) / 2) * sc, Y = (n) => H / 2 - (n - (minN + maxN) / 2) * sc;
+  const c = { x: X(0), y: Y(0) };
   const lines = g.map((t) => {
-    const x = X(t.e), y = Y(t.n);
+    const x = X(t.e), y = Y(t.n), dx = x - c.x;
     const mx = (c.x + x) / 2, my = (c.y + y) / 2;
-    const anchor = x < c.x - 4 ? 'end' : x > c.x + 4 ? 'start' : 'middle';
-    return `<line x1="${c.x}" y1="${c.y}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--accent)" stroke-width="2" ${t.guessed || t.approx ? 'stroke-dasharray="5 4"' : ''}/>
+    // The name goes beside its object, or over or under it when the tie runs north or south
+    const upright = Math.abs(dx) < 0.25 * Math.abs(y - c.y);
+    const name = nameLines(t.object || 'Object');
+    const anchor = upright ? 'middle' : dx < 0 ? 'end' : 'start';
+    const tx = upright ? x : x + (dx < 0 ? -11 : 11);
+    const ty = !upright ? y + 6 - 9 * (name.length - 1) : y < c.y ? y - 11 - 18 * (name.length - 1) : y + 22;
+    return `<line x1="${c.x.toFixed(1)}" y1="${c.y.toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--ink)" stroke-width="2" ${t.guessed || t.approx ? 'stroke-dasharray="7 6"' : ''}/>
       <rect x="${(x - 5).toFixed(1)}" y="${(y - 5).toFixed(1)}" width="10" height="10" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
-      <text x="${(x + (anchor === 'end' ? -9 : anchor === 'start' ? 9 : 0)).toFixed(1)}" y="${(y + (y < c.y ? -9 : 18)).toFixed(1)}" text-anchor="${anchor}" font-size="12" font-family="var(--f-body)" fill="var(--ink)">${esc((t.object || 'Object').slice(0, 26))}</text>
-      <text x="${mx.toFixed(1)}" y="${(my - 5).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--f-data)" fill="var(--accent)" paint-order="stroke" stroke="var(--surface-2)" stroke-width="4">${fixed(t.distValue, 2)}</text>`;
+      ${name.map((s, i) => `<text x="${tx.toFixed(1)}" y="${(ty + 18 * i).toFixed(1)}" text-anchor="${anchor}">${esc(s)}</text>`).join('')}
+      <text class="dim" x="${mx.toFixed(1)}" y="${(my + 6).toFixed(1)}" text-anchor="middle">${fixed(t.distValue, 2)}</text>`;
   }).join('');
   return `<svg class="sketch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sketch of ties from point ${esc(cp.name)}">
+    <defs>${liveSheet.PENCIL}</defs>
     ${lines}
-    <circle cx="${c.x}" cy="${c.y}" r="7" fill="var(--ink)"/><circle cx="${c.x}" cy="${c.y}" r="2.5" fill="var(--accent)"/>
-    <text x="${c.x + 10}" y="${c.y + 18}" font-size="13" font-weight="700" font-family="var(--f-data)" fill="var(--ink)">${esc(cp.name)}</text>
-    <g transform="translate(${W - 22},24)"><path d="M0,-14 L6,6 L0,2 L-6,6 Z" fill="var(--muted)"/><text y="20" text-anchor="middle" font-size="12" font-weight="700" fill="var(--muted)" font-family="var(--f-body)">N</text></g>
-    ${g.length ? '' : `<text x="${c.x}" y="${H - 20}" text-anchor="middle" font-size="13" fill="var(--muted)" font-family="var(--f-body)">Add a tie with a distance to draw it</text>`}
+    <path d="M${c.x.toFixed(1)},${(c.y - 10).toFixed(1)} l9,16 h-18 Z" fill="var(--surface)" stroke="var(--ink)" stroke-width="2.2" stroke-linejoin="round"/><circle cx="${c.x}" cy="${c.y}" r="2" fill="var(--ink)"/>
+    <text x="${c.x - 13}" y="${c.y + 8}" text-anchor="end">${esc(cp.name)}</text>
+    ${sketchNorth(W)}
+    ${g.length ? '' : `<text x="${c.x}" y="${H - 20}" text-anchor="middle" style="fill:var(--muted)">Add a tie with a distance to draw it</text>`}
   </svg>`;
 }
 

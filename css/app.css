@@ -333,7 +333,7 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
 .fb-cols { position: absolute; z-index: -1; top: calc(var(--edge) + var(--top) + 2 * var(--rule)); bottom: calc(var(--edge) + 5px); left: calc(var(--edge) + var(--in)); right: calc(var(--gut) + var(--sliver)); grid-auto-rows: 100%; }
 .fb-cols i { border-right: 1px solid var(--line-v); }
 .fb-cols i:first-child { box-shadow: 3px 0 0 -2px var(--line-v); }
-.fb-cols i:nth-child(n+5) { display: none; }
+.lv .fb-cols i:nth-child(n+5) { display: none; }
 
 .lv-page { padding: var(--top) 0 calc(1.5 * var(--rule)) var(--in); color: var(--ink); min-height: calc(var(--top) + 16 * var(--rule)); font: 700 var(--pen)/calc(var(--rule) - 5px) 'Caveat', 'Segoe Print', 'Bradley Hand', cursive; }
 .lv-page input { font: inherit; color: inherit; background: transparent; border: 0; border-radius: 3px; min-height: 0; height: var(--rule); padding: 5px 2px 0; scroll-margin: 130px 0 150px; }
@@ -400,11 +400,11 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
 
 @media (min-width: 900px) {
   .lv { --rule: 36px; --pen: clamp(19px, 2.2vw, 25px); --gut: 44px; --in: 14px; --top: 22px; --edge: 12px; max-width: 1140px; }
-  .fb { padding-right: var(--edge); border-radius: 12px; }
+  .lv .fb { padding-right: var(--edge); border-radius: 12px; }
   /* the spine, seen between the leaves at the top and bottom of the cover */
-  .fb::before { content: ""; position: absolute; z-index: -3; inset: 0 calc(50% - 22px); background: linear-gradient(to right, rgba(80,20,0,0), rgba(70,18,0,.55) 45%, rgba(255,190,140,.35) 52%, rgba(70,18,0,.5) 60%, rgba(80,20,0,0)); }
-  .fb-l { right: 50%; border-radius: 9px 2px 2px 9px; }
-  .fb-r { left: 50%; right: var(--edge); width: auto; border-radius: 2px 9px 9px 2px;
+  .lv .fb::before { content: ""; position: absolute; z-index: -3; inset: 0 calc(50% - 22px); background: linear-gradient(to right, rgba(80,20,0,0), rgba(70,18,0,.55) 45%, rgba(255,190,140,.35) 52%, rgba(70,18,0,.5) 60%, rgba(80,20,0,0)); }
+  .lv .fb-l { right: 50%; border-radius: 9px 2px 2px 9px; }
+  .lv .fb-r { left: 50%; right: var(--edge); width: auto; border-radius: 2px 9px 9px 2px;
     background-image:
       linear-gradient(to left, rgba(110,90,40,.16), rgba(110,90,40,0) 5%, rgba(255,255,255,.5) 40%, rgba(255,255,255,0) 72%, rgba(90,72,40,.10) 90%, rgba(70,52,28,.32) 97.5%, rgba(40,28,14,.66)),
       var(--grain),
@@ -416,8 +416,8 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
   .lv-bar.stuck { margin-inline: 0; border-radius: 10px 10px 0 0; }
   .lv-grid { --half: calc(50% - var(--gut) / 2);
     grid-template-columns: calc(var(--half) * .19) calc(var(--half) * .145) calc(var(--half) * .175) calc(var(--half) * .145) calc(var(--half) * .1725) calc(var(--half) * .1725) var(--gut) minmax(0, 1fr); }
-  .fb-cols { left: calc(var(--edge) + var(--in)); right: calc(var(--edge) + var(--in)); }
-  .fb-cols i:nth-child(5) { display: block; }
+  .lv .fb-cols { left: calc(var(--edge) + var(--in)); right: calc(var(--edge) + var(--in)); }
+  .lv .fb-cols i:nth-child(5) { display: block; }
   .lv-page .c-adj { grid-row: 1; grid-column: 6; }
   .lv-page .c-note { grid-row: 1; grid-column: 8; font-size: 1em; padding-left: 4px; }
   .lv-page button.lv-x { grid-row: 1; grid-column: 8; }
@@ -434,6 +434,61 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
 :root[data-theme="dark"] .fb { filter: brightness(.86); }
 @media print { .fb { box-shadow: none; background: none; filter: none; } .fb::before { display: none; } .lv-page input::placeholder, .lv-page .lv-due { color: transparent !important; background: none; } }
 @media (prefers-reduced-motion: reduce) { .lv-page .fresh { animation: none; } }
+
+/* The traverse, sewer and control tie sheets: one page of the same book, beside the
+   inputs on wide screens and under them on phones. The page is sized from its own
+   width (cqi), and every line is one rule tall so long values run on to the next line. */
+.fs { container-type: inline-size; padding-bottom: 14px; --rule: 38px; --top: 14px; --edge: 9px; --gut: 16px; --sliver: 10px; --in: 8px; }
+.fs .fb { --pen: clamp(16px, 5.9cqi, 25px); --surface: #f7f4e4; --good: #2f7a4a; --warn: #8a5a00; --bad: var(--red); }
+.fs .fb-cols { display: grid; grid-template-columns: var(--cols); }
+.fs .fb-cols i:last-child { border: 0; }
+.fs-page { color: var(--ink); padding: var(--top) 0 calc(1.5 * var(--rule)) var(--in); min-height: calc(var(--top) + 14 * var(--rule)); font: 700 var(--pen)/var(--rule) 'Caveat', 'Segoe Print', 'Bradley Hand', cursive; overflow-wrap: anywhere; }
+/* the letters sit just above the line they are written on */
+.fs-page > div, .fs-page td, .fs-page th { position: relative; top: 3px; }
+.fs-title { font-size: 1.45em; padding-left: 4px; }
+.fs-sub { font-size: .92em; padding-left: 4px; }
+.fs-line { display: grid; grid-template-columns: minmax(0, 43fr) minmax(0, 57fr); padding-left: 4px; }
+.fs-note { grid-template-columns: minmax(0, 22fr) minmax(0, 78fr); }
+.fs-k { color: var(--muted); }
+.fs-gap { margin-top: var(--rule); }
+.fs-name { font-size: 1.25em; padding-left: 4px; }
+.fs-name small { line-height: 1; font-size: .74em; color: var(--muted); }
+.fs-run { padding-left: 4px; }
+.fs-in { padding-left: 16px; font-size: .92em; display: flex; flex-wrap: wrap; column-gap: 14px; }
+.fs-soft { color: var(--muted); font-size: .92em; padding-left: 4px; }
+.fs-page table { table-layout: fixed; font: inherit; }
+.fs-page th, .fs-page td { font: inherit; color: inherit; text-align: center; text-transform: none; letter-spacing: 0; padding: 0 2px; border: 0; background: none; vertical-align: top; white-space: normal; }
+.fs-page th:first-child, .fs-page td:first-child { text-align: left; padding-left: 4px; }
+.fs-page th { font-size: .92em; }
+.fs-page u { text-decoration-thickness: 1.8px; text-underline-offset: 5px; }
+.fs-under { display: block; }
+th .fs-under { color: var(--muted); }
+.fs-page td.fs-tags { padding-left: 22px; font-size: .88em; color: var(--red); }
+.fs-page .blank { min-width: 0; width: 88%; height: auto; border: 0; box-shadow: inset 0 -1.6px 0 var(--ink); line-height: calc(var(--rule) - 12px); vertical-align: middle; }
+.fs-page .blank::before { content: "\a0"; }
+.fs-page td .blank { display: none; }
+.fs-in .blank { width: 4em; }
+.fs-page .val { font-weight: inherit; }
+.fs-page .fresh { animation: pencilled .5s ease-out; }
+.fs-page .good { color: var(--good); } .fs-page .warn { color: var(--warn); } .fs-page .bad { color: var(--bad); }
+.fs-page .fs-ringed { color: inherit; }
+.fs-ringed .val { position: relative; margin-left: 10px; }
+.fs-ringed .val::after { content: ""; position: absolute; inset: -3px -13px -3px -12px; border: 2px solid var(--good); border-radius: 52% 48% 55% 45% / 58% 46% 54% 42%; transform: rotate(-3deg); pointer-events: none; }
+.fs-ringed.warn .val::after { border-color: var(--warn); } .fs-ringed.bad .val::after { border-color: var(--bad); }
+.fs-verdict { padding-left: 43%; font-size: 1.1em; }
+/* the sketch is drawn straight on the page, a whole number of lines tall */
+.fs .sketch { height: calc(9 * var(--rule)); max-height: none; margin-top: var(--rule); background: none; border: 0; border-radius: 0; }
+.fs .sketch text { font: 700 21px 'Caveat', 'Segoe Print', 'Bradley Hand', cursive; fill: var(--ink); stroke: none; }
+.fs .sketch .dim { stroke: var(--surface); stroke-width: 6px; paint-order: stroke; }
+@media (min-width: 980px) {
+  /* one loose page in its cover: nothing runs off the side of the screen here */
+  .fs { --gut: 14px; --sliver: 9px; --rule: 36px; }
+  .fs .fb { --pen: clamp(17px, 4.9cqi, 25px); border-radius: 9px; }
+  .fs .fb-l { border-radius: 7px; }
+  .fs .fb-r { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .fs-page .fresh { animation: none; } }
+@media print { .fs { max-width: 560px; } .fs .fb-r { display: none; } }
 
 /* Optional stadia hairs on a line under each reading */
 .hairs { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
