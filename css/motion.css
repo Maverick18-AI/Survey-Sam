@@ -1,0 +1,56 @@
+/* Motion: screen changes, press feedback, dialogs and messages. js/motion.js decides
+   when these run. Everything sits inside no-preference, so a phone or PC set to
+   "reduce motion" gets the plain, instant app. Keep it short: nobody waits on an
+   animation in the field, and taps still land while a screen is changing. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { --ease-out: cubic-bezier(.2, .8, .2, 1); --shift: 28px; }
+
+  /* Screen changes. Only the new screen moves, and it's live from the first frame.
+     The browser's own view transitions look a little richer but ignore taps while
+     they run, so they aren't used here. */
+  main.screen-enter { animation: screen-in .26s var(--ease-out); }
+  main.screen-enter.back { --shift: -28px; }
+  :root:has(main.screen-enter) { overflow-x: clip; }
+  @keyframes screen-in { from { opacity: 0; translate: var(--shift) 0; } }
+
+  /* Opening the app: the home screen settles in once. */
+  .app-open .home-band > * { animation: rise .4s var(--ease-out) backwards; }
+  .app-open .tools > .tool { animation: rise .4s var(--ease-out) calc(60ms + var(--i, 0) * 28ms) backwards; }
+  @keyframes rise { from { opacity: 0; translate: 0 14px; } }
+
+  /* Press: tiles, cards and buttons give a little under the finger. */
+  .card, .tile, button, .btn { transition: border-color .15s, filter .15s, background-color .15s, color .15s, box-shadow .15s, transform .08s, scale .18s var(--ease-out); }
+  .card:active:not(.job-card, .editing, .soon), .tile:active { scale: .97; }
+  button:active, .btn:active { scale: .98; }
+
+  /* Dialogs and the photo viewer */
+  .modal-back, .viewer { animation: fade .16s ease-out; }
+  .modal-back > .panel, .viewer > .panel { animation: dialog-in .24s var(--ease-out); }
+  .leaving { pointer-events: none; }
+  .modal-back.leaving, .viewer.leaving { opacity: 0; transition: opacity .14s ease-in; }
+  .leaving > .panel { scale: .98; transition: scale .14s ease-in; }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes dialog-in { from { opacity: 0; translate: 0 18px; scale: .97; } }
+
+  /* Messages at the bottom of the screen */
+  .toast, .sb-update { animation: message-in .28s var(--ease-out); }
+  .toast.leaving { opacity: 0; translate: 0 8px; transition: opacity .14s ease-in, translate .14s ease-in; }
+  @keyframes message-in { from { opacity: 0; translate: 0 20px; } }
+
+  /* Results: a changed number is tinted and fades back. The number itself is never
+     animated, so a half-way value can't be read as an answer. */
+  .metric .v.changed { animation: value-changed .9s ease-out; }
+  @keyframes value-changed { from { color: var(--accent-text); } }
+  .metric.hero .v.changed { animation-name: value-changed-band; }
+  @keyframes value-changed-band { from { color: var(--band-accent); } }
+  .pill.now-good { animation: now-good .45s var(--ease-out); }
+  @keyframes now-good { 0% { scale: .85; } 55% { scale: 1.08; } }
+
+  /* Open-and-close sections, where the browser can animate them */
+  @supports (interpolate-size: allow-keywords) and selector(::details-content) {
+    details { interpolate-size: allow-keywords; }
+    details::details-content { height: 0; overflow: clip; transition: height .22s var(--ease-out), overflow .22s allow-discrete, content-visibility .22s allow-discrete; }
+    details[open]::details-content { height: auto; overflow: visible; }
+  }
+}
+@media print { *, ::before, ::after { animation: none !important; } }

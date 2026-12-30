@@ -1,5 +1,6 @@
 // Save as KMZ dialog, opened from the Points screen and from a file in File Explorer.
 // Kept apart from app.js (like the other -view files); js/kmz.js does the work.
+import { dismissLayer } from './motion.js';
 import { kmzRef, placePoints, mappable, looksLocal, anchorPoint, makeKMZ } from './kmz.js';
 import { ZONES, GRID_UNITS } from './spcs.js';
 import { formatLatLon, mapsUrl, parseLatLon, getFix, accuracyText } from './geo.js';
@@ -101,9 +102,9 @@ export function openKmzDialog(ctx) {
     setAnchor(+a, { [f]: e.target.value.trim() });
     check();
   });
-  wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') wrap.remove(); });
+  wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') dismissLayer(wrap); });
   wrap.addEventListener('click', async (e) => {
-    if (e.target === wrap || e.target.closest('[data-x]')) { wrap.remove(); return; }
+    if (e.target === wrap || e.target.closest('[data-x]')) { dismissLayer(wrap); return; }
     const here = e.target.closest('[data-here]');
     if (here) {
       const i = +here.dataset.here;
@@ -121,7 +122,7 @@ export function openKmzDialog(ctx) {
     if (!placed.length) return;
     const bytes = makeKMZ(placed, { name: ctx.name, note: `${ref.label}. Made with Survey Sam.`, units: ref.units, decimals: cd });
     ctx.offerBytes(`${ctx.name.replace(/[^\w-]+/g, '_')}.kmz`, bytes, 'application/vnd.google-earth.kmz');
-    wrap.remove();
+    dismissLayer(wrap);
   });
   draw();
   $('#kmz-zone').focus();

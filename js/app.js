@@ -33,6 +33,7 @@ import { orderTiles, moveTile, isDefaultOrder } from './tile-order.js';
 import { getFix, cleanFix, parseLatLon, formatLatLon, accuracyText, isRough, mapsUrl, directionsUrl, sourceText, GPS_NOTE } from './geo.js';
 import { readExifFile, writeJpegGps } from './exif.js';
 import * as liveSheet from './live-sheet.js';
+import { changeScreen, dismissLayer, startMotion } from './motion.js';
 
 // ---------- state ----------
 const data = store.load();
@@ -84,7 +85,7 @@ function toast(msg) {
   const t = document.createElement('div');
   t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg;
   document.body.appendChild(t);
-  setTimeout(() => t.remove(), 2200);
+  setTimeout(() => dismissLayer(t), 2200);
 }
 
 async function copyText(text, label = 'Copied') {
@@ -109,7 +110,7 @@ function offerFile(name, text, mime = 'text/plain') {
 
 function showText(title, text) {
   const wrap = document.createElement('div');
-  wrap.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30;display:flex;align-items:center;justify-content:center;padding:16px';
+  wrap.className = 'modal-back';
   wrap.innerHTML = `<div class="panel stack" style="width:min(640px,100%);max-height:90vh;overflow:auto">
     <div class="row between"><h3>${esc(title)}</h3><button class="ghost icon-btn" data-x aria-label="Close">✕</button></div>
     <p class="small muted" style="margin:0">Select all and copy, then paste it into a file or email.</p>
@@ -119,7 +120,7 @@ function showText(title, text) {
   const ta = wrap.querySelector('textarea');
   ta.focus(); ta.select();
   wrap.addEventListener('click', async (e) => {
-    if (e.target === wrap || e.target.closest('[data-x]')) wrap.remove();
+    if (e.target === wrap || e.target.closest('[data-x]')) dismissLayer(wrap);
     if (e.target.closest('[data-copy]')) {
       try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { ta.select(); }
     }
@@ -182,7 +183,7 @@ function openPdfDialog(kind) {
   };
   showHint();
   wrap.addEventListener('change', showHint);
-  const close = () => wrap.remove();
+  const close = () => dismissLayer(wrap);
   wrap.addEventListener('click', (e) => {
     if (e.target === wrap || e.target.closest('[data-x]')) { close(); return; }
     if (!e.target.closest('[data-go]')) return;
@@ -229,7 +230,8 @@ function go(view) {
   if (location.hash.slice(1) !== view) location.hash = view;
   else render();
 }
-window.addEventListener('hashchange', () => { ui.view = location.hash.slice(1); render(); });
+let shownView = ''; // the screen on the page now, so a change of screen knows which way to slide
+window.addEventListener('hashchange', () => { ui.view = location.hash.slice(1); changeScreen(shownView, ui.view || 'job', render); });
 
 function render() {
   let v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'job';
@@ -237,7 +239,7 @@ function render() {
   if (v === 'traverse' && !trav()) v = 'job';
   if (v === 'level' && !lev()) v = 'job';
   if (v === 'sewer' && !sew()) v = 'job';
-  ui.view = v;
+  ui.view = shownView = v;
   if (v !== 'job') editTiles = false;
   const j = job();
   const crumbs = [];
@@ -1710,7 +1712,7 @@ async function showPhoto(id) {
     <div class="row"><button class="primary" data-save>Save changes</button>${url && !inFrame ? '<button data-dl>Save to device</button>' : ''}<span class="spacer"></span><button class="danger" data-del>Delete photo</button></div>
   </div>`;
   document.body.appendChild(wrap);
-  const close = () => { wrap.remove(); if (url) URL.revokeObjectURL(url); };
+  const close = () => { dismissLayer(wrap); if (url) URL.revokeObjectURL(url); };
   wrap.addEventListener('click', async (e) => {
     if (e.target === wrap || e.target.closest('[data-x]')) close();
     if (e.target.closest('[data-save]')) {
@@ -2436,3 +2438,4 @@ $main.addEventListener('submit', (e) => { if (e.target.id === 'new-job-form') { 
 
 initBackup({ data, save: () => persist(true), toast, offerFile });
 render();
+startMotion($main);
