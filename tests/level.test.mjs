@@ -90,3 +90,23 @@ test('levelBook matches computeLevel on a full book and never throws on a partia
   const none = levelBook({ startElev: '', rows: [{ bs: '1' }, { fs: '2' }] });
   assert.ok(none.rows.every((r) => Number.isNaN(r.elev)));
 });
+
+test('a run whose last foresight is on a turning point is still open: no misclosure, no adjustment', () => {
+  const rows = [{ sta: 'BM', bs: '4.5' }, { sta: 'TP1', fs: '2.2', bs: '3.0' }, { sta: 'TP2', fs: '1.0' }];
+  const r = computeLevel({ ...loop, rows });
+  assert.equal(r.open, true);
+  assert.ok(Number.isNaN(r.misclosure));
+  assert.equal(r.adjusted, false);
+  close(r.rows[2].adjElev, 104.3);
+  // Naming the last point as the benchmark closes it
+  const c = computeLevel({ ...loop, rows: [...rows.slice(0, 2), { sta: 'BM', fs: '1.0' }] });
+  assert.equal(c.open, false);
+  close(c.misclosure, 4.3);
+});
+
+test('an unfinished run is told apart from a mistake', () => {
+  const grab = (l) => { try { computeLevel(l); } catch (e) { return e; } };
+  assert.equal(grab({ startElev: '1', rows: [{ sta: 'A', bs: '1' }, { sta: 'TP1' }] }).pending, true);
+  assert.equal(grab({ startElev: '1', rows: [{ sta: 'A', bs: '1' }, { sta: 'TP1', fs: '1', bs: '2' }, { sta: 'TP2' }] }).pending, true);
+  assert.ok(!grab({ startElev: '1', rows: [{ sta: 'A', bs: '1' }, { sta: 'TP1', fs: 'x' }] }).pending);
+});

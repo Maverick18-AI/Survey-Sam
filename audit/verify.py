@@ -1014,6 +1014,7 @@ def check_stadia():
             rows.append({'sta': f'TP{k + 1}', 'fs': fs, 'fT': t, 'fB': b})
             fs_len.append(K * s + C)
             mids.append(off)
+        rows[-1]['sta'] = 'BM1'  # a run ending on a TP is still open and has no closure
         tol = F(3, 1000) if units == 'm' else F(1, 100)
         fails = sum(1 for m in mids if abs(m) > tol)
         diffs = [b - f for b, f in zip(bs_len, fs_len)]
