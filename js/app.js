@@ -3,7 +3,7 @@ import { computeTraverse, TraverseError, pointsToCSV, parsePNEZD } from './trave
 import {
   parseAngle, parseDirection, formatDMS, formatDirection, formatSeconds, toDDMMSS, formatBearing, bearingParts, norm360,
 } from './angles.js';
-import { computeLevel, LevelError, ORDERS, levelBook } from './level.js';
+import { computeLevel, LevelError, ORDERS, levelBook, isTurningPoint } from './level.js';
 import { computeStructure, pipeRuns, feetInches, parseMeasure, STRUCTURE_TYPES, SYSTEMS, structureLabel, sheetSystem, migrateSewer } from './sewer.js';
 import { NOTE_CHIPS, notesToText, tieGeometry, tieSheetText, parseTieDirection, resolveTie, tieDirText, tieCheckText } from './notes.js';
 import * as photos from './photos.js';
@@ -947,172 +947,157 @@ const stadiaTips = (open = false) => `<details class="tips"${open ? ' open' : ''
   <ol class="small" style="margin:8px 0 0;padding-left:1.2em;display:grid;gap:4px">${STADIA_TIPS.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></details>`;
 
 // ---------- level runs ----------
+// The whole screen is one field book page: readings are typed on the page and
+// the HI, elevations and closure fill in around them. A new line appears when the
+// last point gets a backsight, so there is nothing to press while running levels.
+const filled = (x) => String(x ?? '').trim() !== '';
+const levRow = (sta, extra = {}) => ({ sta, bs: '', fs: '', is: '', desc: '', ...extra });
+const levRead = (r) => filled(r.bs) || filled(r.fs) || filled(r.is);
+const levSide = (r) => (!!r.side || filled(r.is)) && !filled(r.bs) && !filled(r.fs);
+const nextTP = (l) => `TP${1 + Math.max(0, ...l.rows.map((r) => +(/^TP\s*(\d+)$/i.exec(String(r.sta).trim())?.[1] || 0)))}`;
+/** Add the line for the next point once the last one has its backsight. Returns true if it added one. */
+function growLevel(l) {
+  if (l.rows.length && !filled(l.rows.at(-1).bs)) return false;
+  l.rows.push(levRow(l.rows.length ? nextTP(l) : 'BM'));
+  return true;
+}
+
 function viewLevel() {
   const j = job(), l = lev();
   const u = unit(j);
+  // Runs started before the page grew by itself carry an unread closing line; the
+  // Close button adds it back when it's wanted.
+  const end = l.rows.at(-1);
+  if (l.rows.length > 2 && !end.close && !levRead(end) && !filled(end.desc) && end.sta === l.rows[0].sta) l.rows.pop();
+  growLevel(l);
+  const open = document.getElementById('lv-set')?.open;
   $main.innerHTML = `
-  <div class="split">
-    <div class="stack">
-      <div class="row between"><div style="min-width:0;flex:1"><div class="eyebrow">Level run</div>
-        <input id="l-name" data-l="name" value="${esc(l.name)}" aria-label="Level run name" style="font-family:var(--f-display);font-size:1.6rem;font-weight:700;background:transparent;border-color:transparent;padding-left:0">
-      </div>${liveSheet.sheetJumpButton()}</div>
-      <div class="panel stack">
-        <h3>Setup</h3>
+  <div class="stack lv">
+    <div class="paper lv-page">
+      <div class="paper-head">
+        <input id="l-name" class="lv-name" data-l="name" value="${esc(l.name)}" aria-label="Level run name">
+        <div class="small">${esc(liveSheet.sheetJobLine(j, [l.kind === 'loop' ? 'Closed loop' : 'Benchmark to benchmark', u]))}</div>
+      </div>
+      <div class="lv-line lv-cols" aria-hidden="true"><span class="lv-sta">Station</span><span>BS (+)</span><span>HI</span><span>FS (−)</span><span>Elev.</span><span class="lv-note">Note</span><span class="lv-x"></span></div>
+      <div id="lv-rows">${l.rows.map((r, i) => levelLine(l, r, i)).join('')}</div>
+      <div id="lv-next" class="no-print" aria-live="polite"></div>
+      <div class="row lv-add no-print">
+        <button data-act="lev-side">+ Side shot</button>
+        <button data-act="lev-close" id="lv-close">${l.kind === 'loop' ? `Close on ${esc(l.rows[0].sta || 'BM')}` : 'Close on benchmark'}</button>
+      </div>
+      <div class="lv-foot">
+        <span>ΣBS − ΣFS</span><span id="lv-sum"></span>
+        <span>Closing elev.</span><span id="lv-ce"></span>
+        <span>Known elev.</span>${l.kind === 'connecting' ? `<input id="l-ee" inputmode="decimal" data-l="endElev" value="${esc(l.endElev)}" aria-label="Known elevation of the closing benchmark (${u})">` : '<span id="lv-ke"></span>'}
+        <span>Run length</span><input id="l-len" inputmode="decimal" data-l="length" value="${esc(l.length)}" aria-label="Run length (${u})">
+        <span>Allowable</span><span id="lv-al"></span>
+        <span class="lv-mis">Misclosure</span><span class="lv-mis" id="lv-mis"></span>
+      </div>
+    </div>
+    <div id="results" class="stack"></div>
+    <details class="panel no-print" id="lv-set"${open ? ' open' : ''}><summary><b>Run settings</b></summary>
+      <div class="stack" style="margin-top:12px">
         <div class="row">${seg('kind', l.kind, [['loop', 'Closed loop'], ['connecting', 'Benchmark to benchmark']])}</div>
         <div class="grid2">
-          <label>Starting benchmark elevation (${u})<input id="l-se" class="num" inputmode="decimal" data-l="startElev" value="${esc(l.startElev)}"></label>
-          ${l.kind === 'connecting' ? `<label>Closing benchmark elevation (${u})<input id="l-ee" class="num" inputmode="decimal" data-l="endElev" value="${esc(l.endElev)}"></label>` : ''}
-          <label>Run length (${u}) <span class="hint">${l.stadia === 'on' ? 'Leave blank to use the stadia sight lengths' : 'For the allowable error'}</span><input id="l-len" class="num" inputmode="decimal" data-l="length" value="${esc(l.length)}"></label>
           <label>Standard<select id="l-order" data-l="order">${Object.entries(ORDERS).map(([k, o]) => `<option value="${k}" ${l.order === k ? 'selected' : ''}>${o.label}${o.mm ? ` (${o.mm} mm √km)` : ''}</option>`).join('')}</select></label>
           ${l.order === 'ft' ? `<label>Constant <span class="hint">${j.units === 'm' ? 'mm × √km' : 'ft × √miles, e.g. 0.05'}</span><input id="l-k" class="num" inputmode="decimal" data-l="customK" value="${esc(l.customK)}"></label>` : ''}
         </div>
-        <div class="row between"><span><b>Stadia hairs</b> <span class="hint">Optional. Gives sight lengths, balance and run length</span></span>${seg('stadia', l.stadia === 'on' ? 'on' : 'off', [['off', 'Off'], ['on', 'On']])}</div>
+        <div class="row between"><span><b>Adjust elevations</b></span>${seg('adjust', l.adjust, [['setups', 'By setups'], ['none', 'None']])}</div>
+        <div class="row between"><span><b>Stadia hairs</b> <span class="hint">Sight lengths, balance and run length</span></span>${seg('stadia', l.stadia === 'on' ? 'on' : 'off', [['off', 'Off'], ['on', 'On']])}</div>
         ${l.stadia === 'on' ? `<div class="grid2">
           <label>Stadia factor K <span class="hint">Usually 100</span><input id="l-sk" class="num" inputmode="decimal" data-l="stadiaK" value="${esc(l.stadiaK ?? '')}" placeholder="${STADIA_DEFAULTS.K}"></label>
           <label>Stadia constant C (${u}) <span class="hint">0 for modern levels</span><input id="l-sc" class="num" inputmode="decimal" data-l="stadiaC" value="${esc(l.stadiaC ?? '')}" placeholder="${STADIA_DEFAULTS.C}"></label>
         </div>${stadiaTips()}` : ''}
+        <div class="row"><button data-act="lev-report">Copy report</button>${inFrame ? '' : '<button data-act="print">Print</button>'}<span class="spacer"></span><button class="danger ghost" data-act="ask-del-lev">Delete level run</button></div>
       </div>
-      <div class="panel stack">
-        <div class="row between"><h3>Level book</h3><span class="small muted">Rod readings in ${u}</span></div>
-        <div class="scroll">
-          <table class="entry">
-            <thead><tr><th>#</th><th>Station</th><th>BS (+)</th><th>FS (−)</th><th>IS</th><th>Note</th><th></th></tr></thead>
-            <tbody>${l.rows.map((r, i) => `<tr>
-              <td class="idx">${i + 1}</td>
-              <td><input id="lr${i}-sta" style="min-width:110px" data-lrow="${i}" data-f="sta" value="${esc(r.sta)}"></td>
-              <td><input id="lr${i}-bs" class="w-dist" inputmode="decimal" data-lrow="${i}" data-f="bs" value="${esc(r.bs)}"></td>
-              <td><input id="lr${i}-fs" class="w-dist" inputmode="decimal" data-lrow="${i}" data-f="fs" value="${esc(r.fs)}" ${i === 0 ? 'disabled placeholder="—"' : ''}></td>
-              <td><input id="lr${i}-is" class="w-dist" inputmode="decimal" data-lrow="${i}" data-f="is" value="${esc(r.is)}" ${i === 0 ? 'disabled placeholder="—"' : ''}></td>
-              <td><input id="lr${i}-d" style="min-width:140px" data-lrow="${i}" data-f="desc" value="${esc(r.desc)}"></td>
-              <td><button class="ghost icon-btn" data-act="del-lrow" data-i="${i}" aria-label="Remove row ${i + 1}">✕</button></td>
-            </tr>${l.stadia === 'on' ? stadiaRow(r, i) : ''}`).join('')}</tbody>
-          </table>
-        </div>
-        <div class="row">
-          <button data-act="add-lrow" data-kind="tp">+ Turning point</button>
-          <button data-act="add-lrow" data-kind="is">+ Side shot</button>
-          <span class="spacer"></span>
-          <span class="small muted">Adjustment</span>${seg('adjust', l.adjust, [['setups', 'By setups'], ['none', 'None']])}
-        </div>
-        <p class="hint" style="margin:0">Row 1 is the benchmark: enter its backsight. A turning point gets a foresight, then the backsight from your next setup. Side shots such as rims and inverts go in IS on their own row. End on the closing benchmark with a foresight only.</p>
-      </div>
-      <div class="row no-print"><button class="danger ghost" data-act="ask-del-lev">Delete level run</button></div>
-    </div>
-    <div class="sticky" id="results"></div>
+    </details>
   </div>`;
   renderLevelResults();
 }
 
-// The stadia hairs for one row of the level book, on a line of their own under it.
+/** One point on the page: its name and note, then BS, HI, FS and elevation. */
+function levelLine(l, r, i) {
+  const side = i > 0 && levSide(r);
+  const name = esc(r.sta || `line ${i + 1}`);
+  const read = (f, what) => `<input id="lr${i}-${f}" inputmode="decimal" enterkeyhint="next" autocomplete="off" data-lrow="${i}" data-f="${f}" value="${esc(r[f])}" aria-label="${what}, ${name}">`;
+  return `<div class="lv-item"><div class="lv-line">
+    <div class="lv-top">
+      <input id="lr${i}-sta" class="lv-sta" autocomplete="off" data-lrow="${i}" data-f="sta" value="${esc(r.sta)}" placeholder="${side ? 'Side shot' : 'Point'}" aria-label="Point name, line ${i + 1}">
+      <input id="lr${i}-d" class="lv-note" autocomplete="off" data-lrow="${i}" data-f="desc" value="${esc(r.desc)}" placeholder="Note" aria-label="Note, ${name}">
+      ${i === 0 ? '<span class="lv-x"></span>' : `<button class="ghost icon-btn lv-x no-print" data-act="del-lrow" data-i="${i}" aria-label="Remove ${name}">✕</button>`}
+    </div>
+    ${side ? '<span class="lv-side">Side shot</span>' : `${read('bs', 'Backsight')}<span class="lv-calc" id="lv-h${i}"></span>`}
+    ${i === 0 ? '<span></span>' : side ? read('is', 'Side shot reading') : read('fs', 'Foresight')}
+    ${i === 0 ? `<input id="l-se" inputmode="decimal" enterkeyhint="next" autocomplete="off" data-l="startElev" value="${esc(l.startElev)}" placeholder="Elev." aria-label="Starting benchmark elevation">` : `<span class="lv-calc" id="lv-e${i}"></span>`}
+  </div>${!side && filled(r.is) ? `<label class="hair">Side shot reading ${read('is', 'Side shot reading')}</label>` : ''}${l.stadia === 'on' ? stadiaRow(r, i) : ''}</div>`;
+}
+
+// The stadia hairs for one point, on a line of their own under it.
 // Back hairs go with the BS; fore hairs go with the FS or the side shot (IS).
 function stadiaRow(r, i) {
-  const hair = (f, label) => `<label class="hair">${label}<input id="lr${i}-${f}" class="w-dist" inputmode="decimal" data-lrow="${i}" data-f="${f}" value="${esc(r[f] ?? '')}"></label>`;
-  return `<tr class="stadia-row"><td></td><td colspan="6"><div class="hairs">
-    <span class="hair-group"><span class="small muted">BS hairs</span>${hair('bT', 'Top')}${hair('bB', 'Bottom')}</span>
-    ${i === 0 ? '' : `<span class="hair-group"><span class="small muted">FS / IS hairs</span>${hair('fT', 'Top')}${hair('fB', 'Bottom')}</span>`}
-  </div></td></tr>`;
+  const hair = (f, label) => `<label class="hair">${label}<input id="lr${i}-${f}" inputmode="decimal" data-lrow="${i}" data-f="${f}" value="${esc(r[f] ?? '')}"></label>`;
+  const side = i > 0 && levSide(r);
+  return `<div class="hairs">
+    ${side ? '' : `<span class="hair-group"><span class="small muted">BS hairs</span>${hair('bT', 'Top')}${hair('bB', 'Bottom')}</span>`}
+    ${i === 0 ? '' : `<span class="hair-group"><span class="small muted">${side ? 'Side shot' : 'FS'} hairs</span>${hair('fT', 'Top')}${hair('fB', 'Bottom')}</span>`}
+  </div>`;
+}
+
+/** What to read next, for a run that is still going. */
+function levelNext(l) {
+  const first = l.rows[0], last = l.rows.at(-1);
+  if (!filled(l.startElev)) return `Next: write in the elevation of ${first.sta || 'the benchmark'}`;
+  if (!filled(first.bs)) return `Next: backsight on ${first.sta || 'the benchmark'}`;
+  if (!levRead(last)) return `Next: ${levSide(last) ? 'side shot' : 'foresight'} on ${last.sta || 'the next point'}`;
+  return `Next: backsight on ${last.sta || 'this point'}, or close the run`;
 }
 
 let lastLevel = null;
+/** Fill in the calculated values. The inputs stay put, so typing is never interrupted. */
 function renderLevelResults() {
-  const j = job(), l = lev(), u = unit(j);
-  const el = document.getElementById('results');
-  if (!el) return;
-  document.querySelectorAll('[data-lrow]').forEach((inp) => {
-    const f = inp.dataset.f, v = inp.value.trim();
-    inp.setAttribute('aria-invalid', ['bs', 'fs', 'is', 'bT', 'bB', 'fT', 'fB'].includes(f) && !!v && !Number.isFinite(num(v)));
-  });
-  let r;
-  try { r = computeLevel({ ...l, units: j.units }); }
-  catch (e) {
-    lastLevel = null;
-    el.innerHTML = `${levelSheetHTML(null)}<div class="panel stack"><h3>Results</h3><div class="notice">${esc(e instanceof LevelError ? e.message : 'Something in the level book could not be read.')}</div></div>`;
-    liveSheet.flashSheet(el, `lev:${ui.levId}`);
-    return;
-  }
-  lastLevel = r;
-  const d = 3;
-  const hasMis = Number.isFinite(r.misclosure);
-  const pill = r.pass == null ? '' : r.pass ? '<span class="pill good">Within allowable</span>' : '<span class="pill bad">Over allowable</span>';
-  el.innerHTML = `${levelSheetHTML(r)}
-  <div class="panel stack">
-    <div class="row between"><h3>Results</h3><span class="small muted">${r.adjusted ? `Adjusted over ${r.setups} setups` : 'Unadjusted'}</span></div>
-    <div class="metrics">
-      <div class="metric hero"><div><div class="k">Misclosure</div><div class="v">${hasMis ? `${fxs(r.misclosure, d)} ${u}` : 'No closing elevation'}</div></div>${pill}</div>
-      <div class="metric"><div class="k">Allowable</div><div class="v">${Number.isFinite(r.allowable) ? `±${fx(r.allowable, d)} ${u}` : '—'}</div>
-        <div class="s">${Number.isFinite(r.allowable) ? `${(ORDERS[l.order] || ORDERS.third).label}${r.lengthSource === 'stadia' ? `, run length ${fx(r.length, 1)} ${u} from stadia` : ''}` : 'Enter the run length'}</div></div>
-      <div class="metric"><div class="k">Closing elevation</div><div class="v">${fx(r.computedEnd, d)}</div>
-        <div class="s">${Number.isFinite(r.knownEnd) ? `Known ${fx(r.knownEnd, d)}` : ''}</div></div>
-      <div class="metric"><div class="k">ΣBS − ΣFS</div><div class="v">${fxs(r.arithmetic.diff, d)}</div>
-        <div class="s">${fx(r.arithmetic.sumBS, d)} − ${fx(r.arithmetic.sumFS, d)}</div></div>
-      <div class="metric"><div class="k">Arithmetic check</div><div class="v">${r.arithmetic.ok ? 'Checks' : 'Does not check'}</div>
-        <div class="s">Rise ${fxs(r.arithmetic.rise, d)} matches ΣBS − ΣFS</div></div>
-    </div>
-    <div class="scroll"><table>
-      <thead><tr><th>Station</th><th class="n">BS</th><th class="n">HI</th><th class="n">FS</th><th class="n">IS</th><th class="n">Elev</th><th class="n">Corr</th><th class="n">Adj elev</th><th>Note</th></tr></thead>
-      <tbody>${r.rows.map((x) => `<tr>
-        <td class="t">${esc(x.sta)}${x.kind === 'IS' ? ' <span class="small muted">side shot</span>' : ''}</td>
-        <td class="n">${x.bs != null ? fx(x.bs, d) : ''}</td><td class="n">${x.hi != null ? fx(x.hi, d) : ''}</td>
-        <td class="n">${x.fs != null ? fx(x.fs, d) : ''}</td><td class="n">${x.is != null ? fx(x.is, d) : ''}</td>
-        <td class="n">${fx(x.elev, d)}</td><td class="n">${fxs(x.corr, d)}</td><td class="n"><b>${fx(x.adjElev, d)}</b></td><td class="t">${esc(x.desc)}</td></tr>`).join('')}
-        <tr><td class="t"><b>Sum</b></td><td class="n">${fx(r.arithmetic.sumBS, d)}</td><td></td><td class="n">${fx(r.arithmetic.sumFS, d)}</td><td colspan="5"></td></tr>
-      </tbody></table></div>
-    ${r.stadia ? stadiaResults(r, u) : ''}
-    <div class="row no-print">
-      <button class="primary" data-act="lev-pts">Update point elevations</button>
-      <button data-act="pdf" data-kind="lev">Save PDF</button>
-      <button data-act="lev-csv">${inFrame ? 'Get' : 'Download'} CSV</button>
-    </div>
-    <details class="no-print"><summary class="small"><b>Notes and report</b></summary>
-      <div class="row" style="margin-top:8px"><button data-act="lev-report">Copy report</button>${inFrame ? '' : '<button data-act="print">Print</button>'}</div>
-    </details>
-    <p class="hint" style="margin:0">Update point elevations writes each adjusted elevation into the job's point with the same name, when there is one.</p>
-  </div>`;
-  liveSheet.flashSheet(el, `lev:${ui.levId}`);
-}
-
-/**
- * The level book page as it would be kept by hand: readings as typed, with the
- * HI and elevation carried down each row as far as the readings allow
- * (levelBook). The checks at the foot fill in once the run reduces (r).
- */
-function levelSheetHTML(r) {
   const j = job(), l = lev(), u = unit(j), d = 3;
-  const v = liveSheet.sheetVal;
+  const el = document.getElementById('results'), page = document.querySelector('.lv-page');
+  if (!el || !page) return;
+  page.querySelectorAll('input[inputmode="decimal"]').forEach((inp) => {
+    const v = inp.value.trim();
+    inp.setAttribute('aria-invalid', !!v && !Number.isFinite(num(v)));
+  });
+  let r = null, problem = '';
+  try { r = computeLevel({ ...l, units: j.units }); }
+  catch (e) { if (!e.pending && filled(l.startElev)) problem = e instanceof LevelError ? e.message : 'Something in the level book could not be read.'; }
+  lastLevel = r;
+
   const book = levelBook(l);
-  const rd = (x) => { const n = num(x); return Number.isFinite(n) ? fx(n, d) : String(x ?? '').trim(); };
-  const elv = (x) => (Number.isFinite(x) ? fx(x, d) : '');
-  const anyIS = l.rows.some((x) => String(x.is ?? '').trim());
-  const known = l.kind === 'loop' ? num(l.startElev) : num(l.endElev);
-  return `<div class="panel stack">
-    ${liveSheet.sheetTitle()}
-    <div class="paper">
-      ${liveSheet.sheetHead(`Level run · ${l.name || 'Untitled'}`, liveSheet.sheetJobLine(j, [l.kind === 'loop' ? 'Closed loop' : 'Benchmark to benchmark', u]))}
-      <div class="scroll"><table class="paper-pipes"><thead><tr><th>Sta.</th><th>BS (+)</th><th>HI</th><th>FS (−)</th>${anyIS ? '<th>IS</th>' : ''}<th>Elev.</th></tr></thead><tbody>
-        ${l.rows.map((x, i) => {
-          const b = book.rows[i] || {};
-          const t = (f) => String(x[f] ?? '').trim();
-          // A side shot only fills IS and its elevation; the benchmark has no FS.
-          // Other cells show a write-in line only where a reading belongs.
-          const side = !!t('is') && !t('bs') && !t('fs');
-          const read = (f, k) => (t(f) ? v(k, rd(x[f])) : '');
-          const cells = side
-            ? `<td></td><td></td><td></td>${anyIS ? `<td>${read('is', `l${i}i`)}</td>` : ''}`
-            : `<td>${i === 0 ? v(`l${i}b`, rd(x.bs)) : read('bs', `l${i}b`)}</td><td>${t('bs') || i === 0 ? v(`l${i}h`, elv(b.hi)) : ''}</td>
-               <td>${i === 0 ? '' : v(`l${i}f`, rd(x.fs))}</td>${anyIS ? '<td></td>' : ''}`;
-          return `<tr><td>${v(`l${i}s`, t('sta'))}</td>${cells}<td>${v(`l${i}e`, elv(b.elev))}</td></tr>
-            ${t('desc') ? `<tr><td></td><td colspan="${anyIS ? 5 : 4}" class="small wrap" data-k="l${i}n">${esc(t('desc'))}</td></tr>` : ''}`;
-        }).join('')}
-      </tbody></table></div>
-      <div class="paper-st"><div class="paper-grid">
-        <span>ΣBS − ΣFS</span>${v('sum', book.sumBS || book.sumFS ? `${fx(book.sumBS, d)} − ${fx(book.sumFS, d)} = ${fxs(book.sumBS - book.sumFS, d)}` : '')}
-        <span>Closing elevation</span>${v('ce', r ? fx(r.computedEnd, d) : '')}
-        <span>Known</span>${v('ke', Number.isFinite(known) ? fx(known, d) : '')}
-        <span>Misclosure</span>${v('mis', r && Number.isFinite(r.misclosure) ? `${fxs(r.misclosure, d)} ${u}` : '')}
-        <span>Allowable</span>${v('al', r && Number.isFinite(r.allowable) ? `±${fx(r.allowable, d)} ${u}${r.pass == null ? '' : r.pass ? ' ✓' : ' ✗ over'}` : '')}
-      </div></div>
-    </div>
-  </div>`;
+  const put = (id, v, extra = '') => { const n = document.getElementById(id); if (n) n.innerHTML = v + extra; };
+  const val1 = (k, x) => liveSheet.sheetVal(k, Number.isFinite(x) ? fx(x, d) : '');
+  // computeLevel skips unread lines, so match its rows back to the page by the raw row
+  const adj = new Map((r?.adjusted ? r.rows : []).map((x) => [x.src, x.adjElev]));
+  l.rows.forEach((x, i) => {
+    const b = book.rows[i];
+    put(`lv-h${i}`, i === 0 || filled(x.bs) ? val1(`l${i}h`, b.hi) : '');
+    if (i > 0) put(`lv-e${i}`, val1(`l${i}e`, b.elev), adj.has(x) ? `<small>adj <span data-k="l${i}a">${fx(adj.get(x), d)}</span></small>` : '');
+  });
+  const closed = r && !r.open;
+  const hasMis = closed && Number.isFinite(r.misclosure);
+  put('lv-sum', liveSheet.sheetVal('sum', book.sumBS || book.sumFS ? `${fx(book.sumBS, d)} − ${fx(book.sumFS, d)} = ${fxs(book.sumBS - book.sumFS, d)}` : ''));
+  put('lv-ce', val1('ce', closed ? r.computedEnd : NaN));
+  put('lv-ke', val1('ke', num(l.startElev)));
+  put('lv-al', liveSheet.sheetVal('al', hasMis && Number.isFinite(r.allowable) ? `±${fx(r.allowable, d)} ${u}` : ''), hasMis && !Number.isFinite(r.allowable) ? ' <small>needs the run length</small>' : '');
+  put('lv-mis', liveSheet.sheetVal('mis', hasMis ? `${fxs(r.misclosure, d)} ${u}` : ''), !hasMis || r.pass == null ? '' : r.pass ? ' <span class="pill good">Within allowable</span>' : ' <span class="pill bad">Over allowable</span>');
+  const len = document.getElementById('l-len');
+  if (len) len.placeholder = r?.lengthSource === 'stadia' ? `${fx(r.length, 1)} from stadia` : '';
+  const last = l.rows.at(-1), close = document.getElementById('lv-close');
+  const closing = !levSide(last) && !filled(last.bs) && l.rows.length > 1 && !isTurningPoint(last.sta);
+  if (close) close.style.display = closing ? 'none' : '';
+
+  put('lv-next', problem ? `<div class="notice">${esc(problem)}</div>` : hasMis ? '' : `<p class="lv-next">${esc(closed ? 'Write in the known elevation of the closing benchmark to get the misclosure' : levelNext(l))}</p>`);
+  el.innerHTML = `${r ? `<div class="row no-print">
+      <button class="primary" data-act="pdf" data-kind="lev">Save PDF</button>
+      <button data-act="lev-pts">Update point elevations</button>
+      <button data-act="lev-csv">${inFrame ? 'Get' : 'Download'} CSV</button>
+    </div>` : ''}
+    ${r?.stadia ? `<div class="panel">${stadiaResults(r, u)}</div>` : ''}`;
+  liveSheet.flashSheet(page, `lev:${ui.levId}`);
 }
 
 // Sight lengths from the stadia hairs: balance per setup, side shots and the middle hair check
@@ -2092,18 +2077,28 @@ $main.addEventListener('click', async (e) => {
       j.levels.push(nl); ui.levId = nl.id; persist(true); go('level'); break;
     }
     case 'open-lev': ui.levId = btn.dataset.id; go('level'); break;
-    case 'add-lrow': {
-      const l = lev();
-      const tps = l.rows.filter((x) => /^TP\d+$/.test(x.sta)).length;
-      const row = btn.dataset.kind === 'is' ? { sta: '', bs: '', fs: '', is: '', desc: '' } : { sta: `TP${tps + 1}`, bs: '', fs: '', is: '', desc: '' };
-      // New rows go before the closing benchmark when the last row is a plain foresight
-      const last = l.rows[l.rows.length - 1];
-      const at = l.rows.length > 1 && last && !String(last.bs).trim() && l.rows.length >= 2 ? l.rows.length - 1 : l.rows.length;
-      l.rows.splice(at, 0, row); persist(); viewLevel();
-      document.getElementById(`lr${at}-${btn.dataset.kind === 'is' ? 'sta' : 'fs'}`)?.focus();
+    case 'lev-side': {
+      // A side shot is read from the current setup, so it goes above the next (or closing) point
+      const l = lev(), last = l.rows.at(-1);
+      const at = l.rows.length > 1 && !levSide(last) && !filled(last.bs) ? l.rows.length - 1 : l.rows.length;
+      l.rows.splice(at, 0, levRow('', { side: true })); persist(); viewLevel();
+      document.getElementById(`lr${at}-sta`)?.focus();
       break;
     }
-    case 'del-lrow': { const l = lev(); if (l.rows.length > 1) { l.rows.splice(+btn.dataset.i, 1); persist(); viewLevel(); } break; }
+    case 'lev-close': {
+      const l = lev(), sta = l.kind === 'loop' ? l.rows[0].sta || 'BM' : '';
+      let last = l.rows.at(-1);
+      if (levSide(last) || filled(last.bs) || l.rows.length === 1) l.rows.push(last = levRow(''));
+      last.sta = sta; last.close = true; persist(); viewLevel();
+      document.getElementById(`lr${l.rows.length - 1}-${sta ? 'fs' : 'sta'}`)?.focus();
+      break;
+    }
+    case 'del-lrow': {
+      const l = lev(), i = +btn.dataset.i;
+      // One line has a lot riding on it in the field, so a line with readings asks first
+      if (levRead(l.rows[i]) && !btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = 'Remove?'; btn.classList.add('danger'); break; }
+      l.rows.splice(i, 1); persist(); viewLevel(); break;
+    }
     case 'ask-del-lev':
       btn.outerHTML = `<span class="row"><span class="small">Delete "${esc(lev().name)}"?</span><button class="primary" data-act="del-lev">Yes, delete</button><button data-act="cancel">Cancel</button></span>`; break;
     case 'del-lev': j.levels = j.levels.filter((x) => x.id !== ui.levId); ui.levId = null; persist(true); go('job'); break;
@@ -2284,7 +2279,11 @@ $main.addEventListener('input', (e) => {
     renderLevelResults(); return;
   }
   if (el.dataset.lrow) {
-    lev().rows[+el.dataset.lrow][el.dataset.f] = el.value; persist();
+    const l = lev(), i = +el.dataset.lrow;
+    l.rows[i][el.dataset.f] = el.value;
+    if (el.dataset.f === 'bs' && growLevel(l)) document.getElementById('lv-rows').insertAdjacentHTML('beforeend', levelLine(l, l.rows.at(-1), l.rows.length - 1));
+    if (i === 0 && el.dataset.f === 'sta' && l.kind === 'loop') document.getElementById('lv-close').textContent = `Close on ${el.value || 'BM'}`;
+    persist();
     renderLevelResults(); return;
   }
   if (el.id === 'note-text') { ui.noteDraft = el.value; persist(); return; }
@@ -2382,12 +2381,21 @@ $main.addEventListener('keydown', (e) => {
     if (i < box.length - 1) box[i + 1].focus(); else savePointForm();
     return;
   }
+  if (e.key === 'Enter' && e.target.matches('.lv-page input')) {
+    // Level run: Enter follows the order the rod is read, FS on a point and then its BS
+    e.preventDefault();
+    const order = ['l-se', ...lev().rows.flatMap((r, i) => [`lr${i}-fs`, `lr${i}-is`, `lr${i}-bs`])].filter((id) => document.getElementById(id));
+    const id = e.target.id, line = /^lr\d+-/.exec(id)?.[0];
+    const next = order.includes(id) ? order[order.indexOf(id) + 1] : order.find((x) => line && x.startsWith(line));
+    if (next) document.getElementById(next).focus(); else e.target.blur();
+    return;
+  }
   if (e.key !== 'Enter' || !e.target.matches('.entry input')) return;
   e.preventDefault();
   const all = [...document.querySelectorAll('.entry input:not([readonly])')];
   const i = all.indexOf(e.target);
   if (i >= 0 && i < all.length - 1) all[i + 1].focus();
-  else document.querySelector('[data-act="add-row"], [data-act="add-lrow"]')?.click();
+  else document.querySelector('[data-act="add-row"]')?.click();
 });
 
 // New job form: Start job (or Enter in the last box) creates it; Enter in other boxes moves on.

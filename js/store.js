@@ -89,7 +89,6 @@ export function newLevel(name = 'Level run 1') {
     rows: [
       { sta: 'BM', bs: '', fs: '', is: '', desc: '' },
       { sta: 'TP1', bs: '', fs: '', is: '', desc: '' },
-      { sta: 'BM', bs: '', fs: '', is: '', desc: '' },
     ],
   };
 }

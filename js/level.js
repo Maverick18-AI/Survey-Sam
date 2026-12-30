@@ -13,6 +13,11 @@
 import { levelStadia } from './stadia.js';
 
 export class LevelError extends Error {}
+/** An error that only means the run isn't finished yet, not that something is wrong. */
+const pending = (msg) => Object.assign(new LevelError(msg), { pending: true });
+
+/** Turning point names (TP1, TP 2). A run whose last foresight is on one is still open. */
+export const isTurningPoint = (name) => /^TP\s*\d+$/i.test(String(name ?? '').trim());
 
 const num = (v) => {
   if (typeof v === 'number') return v;
@@ -59,11 +64,11 @@ export function allowable(order, length, units, customK) {
 
 export function computeLevel(l) {
   const startElev = num(l.startElev);
-  if (!Number.isFinite(startElev)) throw new LevelError('Enter the starting benchmark elevation.');
+  if (!Number.isFinite(startElev)) throw pending('Enter the starting benchmark elevation.');
   // Rows with a name but no reading yet are skipped, so a half-filled book still reduces
   const rows = (l.rows || []).filter((r, i) => r && (has(r.bs) || has(r.fs) || has(r.is) || (i === 0 && has(r.sta))));
-  if (rows.length < 2) throw new LevelError('Enter at least the benchmark and one more reading.');
-  if (!has(rows[0].bs)) throw new LevelError('The first row is the benchmark and needs a backsight.');
+  if (rows.length < 2) throw pending('Enter at least the benchmark and one more reading.');
+  if (!has(rows[0].bs)) throw pending('The first row is the benchmark and needs a backsight.');
 
   let hi = NaN, setups = 0, sumBS = 0, sumFS = 0;
   const out = [];
@@ -97,16 +102,20 @@ export function computeLevel(l) {
   });
 
   const last = [...out].reverse().find((r) => r.fs != null);
-  if (!last) throw new LevelError('Enter a foresight to close the run.');
+  if (!last) throw pending('Enter a foresight to close the run.');
   // A backsight on the last turning point with no readings after it closes nothing
-  if (out.at(-1).bs != null) throw new LevelError(`${out.at(-1).sta}: the last reading has a backsight but nothing is read after it.`);
+  if (out.at(-1).bs != null) throw pending(`${out.at(-1).sta}: the last reading has a backsight but nothing is read after it.`);
 
   const computedEnd = last.elev;
   const arithmetic = { sumBS, sumFS, diff: sumBS - sumFS, rise: computedEnd - startElev };
   arithmetic.ok = Math.abs(arithmetic.diff - arithmetic.rise) < 1e-9;
 
+  // Until the run reaches a benchmark there is nothing to close on, so no
+  // misclosure is worked out and no elevation is adjusted.
+  const open = isTurningPoint(last.sta);
   let knownEnd = NaN;
-  if (l.kind === 'loop') knownEnd = startElev;
+  if (open) knownEnd = NaN;
+  else if (l.kind === 'loop') knownEnd = startElev;
   else if (has(l.endElev)) knownEnd = num(l.endElev);
   const mis = Number.isFinite(knownEnd) ? computedEnd - knownEnd : NaN;
 
@@ -125,7 +134,7 @@ export function computeLevel(l) {
     r.adjElev = r.elev + r.corr;
   });
 
-  return { rows: out, setups, arithmetic, computedEnd, knownEnd, misclosure: mis, allowable: allow, pass, length, lengthSource, adjusted: adjust, stadia };
+  return { rows: out, open, setups, arithmetic, computedEnd, knownEnd, misclosure: mis, allowable: allow, pass, length, lengthSource, adjusted: adjust, stadia };
 }
 
 /**
