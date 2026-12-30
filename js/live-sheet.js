@@ -1,7 +1,8 @@
 // The "live sheet": a field book page beside a tool's inputs that fills in as
 // you type, with blanks for what is still missing. Started on the sewer
 // measure down screen; the traverse, level run, control ties, grade stakes and
-// boundary notes screens use it too.
+// boundary notes screens use it too. The sewer, traverse and control tie sheets
+// are drawn as a page in the same orange field book as the level run (sheetBook).
 //
 // Each value on the page carries a stable data-k key. After a redraw, flashSheet()
 // highlights the values that changed since the last keystroke, so the eye
@@ -29,6 +30,27 @@ export function sheetJobLine(j, extra = [], date = new Date()) {
   const job = j && !j.quick ? `${j.name || ''}${j.client ? ` (${j.client})` : ''}` : '';
   return [job, ...extra, date.toLocaleDateString()].filter((x) => x != null && x !== '').join(' · ');
 }
+
+/**
+ * One page of the orange field book (.fb and .fs in css/app.css), written in pencil.
+ * `cols` are the widths of the printed columns, in percent; tables on the page use the same ones.
+ */
+export function sheetBook(title, sub, body, cols) {
+  return `<div class="fs"><div class="fb" style="--cols:${cols.map((c) => `${c}%`).join(' ')}">
+    <div class="fb-leaf fb-l" aria-hidden="true"></div><div class="fb-leaf fb-r" aria-hidden="true"></div>
+    <div class="fb-cols" aria-hidden="true">${'<i></i>'.repeat(cols.length)}</div>
+    <div class="fs-page"><div class="fs-title">${esc(title)}</div><div class="fs-sub">${esc(sub)}</div>${body}</div>
+  </div></div>`;
+}
+
+/** A label and its value on one ruled line. A long value runs on to the next line. */
+export const sheetLine = (label, value, cls = '') => `<div class="fs-line ${cls}"><span class="fs-k">${esc(label)}</span><span class="fs-v">${value}</span></div>`;
+
+/** The column widths for a table on the page, to match the printed columns. */
+export const sheetCols = (cols) => `<colgroup>${cols.map((c) => `<col style="width:${c}%">`).join('')}</colgroup>`;
+
+/** Gives a pencil line in a sketch the slight waver of one drawn by hand. */
+export const PENCIL = '<filter id="pencil" x="-5%" y="-5%" width="110%" height="110%" filterUnits="userSpaceOnUse"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="4"/></filter>';
 
 const memory = new Map();
 /**
