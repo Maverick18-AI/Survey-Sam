@@ -294,61 +294,146 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
 }
 @media print { .home-band { display: none; } }
 
-/* Level run: the whole screen is one field book page. Phones put the point's name
-   and note on a line above its four numbers; wide screens put it all on one line. */
-.lv { max-width: 980px; margin-inline: auto; --lv-top: 60px; }
-.paper.lv-page { background-image: none; padding: 12px 14px 16px; font-size: 1.1rem; }
-.lv-page input { background: transparent; border: 0; border-bottom: 1.5px solid var(--line); border-radius: 0; min-height: 48px; padding: 6px 2px;
-  font-family: var(--f-data); font-size: 1.1rem; font-weight: 600; color: inherit; scroll-margin: 130px 0 90px; }
-.lv-page input:focus { background: var(--accent-soft); border-color: var(--accent); }
-.lv-page input[aria-invalid="true"] { background: var(--bad-soft); border-color: var(--bad); }
-.lv-page input::placeholder { color: var(--muted); font-weight: 400; opacity: 1; }
-.lv-page .lv-name { font-family: var(--f-display); font-size: 1.7rem; font-weight: 700; border-bottom-color: transparent; padding-inline: 0; }
-.lv-line { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.1fr) minmax(0, .82fr) minmax(0, 1.16fr); gap: 0 6px; align-items: center; }
-.lv-item { border-bottom: 1px solid var(--line); padding: 4px 0 10px; }
-.lv-cols { position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--lv-top)); z-index: 2; background: var(--paper); border-bottom: 1.5px solid var(--paper-ink); padding: 6px 0;
-  font-family: var(--f-body); font-size: .9rem; font-weight: 700; color: var(--muted); }
-.lv-cols > span { padding-inline: 2px; }
-.lv-cols .lv-sta, .lv-cols .lv-note, .lv-cols .lv-x { display: none; }
-.lv-top { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; min-width: 0; }
-.lv-page .lv-top input { border-bottom-color: transparent; min-height: 44px; }
-.lv-page .lv-sta { flex: 0 0 42%; font-family: var(--f-body); font-weight: 700; }
-.lv-page input.lv-note { flex: 1; font-family: var(--f-body); font-size: 1rem; font-weight: 400; }
-.lv-page button.lv-x { border-color: transparent; color: var(--muted); }
-.lv-page button.lv-x.danger { color: var(--bad); border-color: var(--bad); }
-.lv-calc { padding-inline: 2px; min-width: 0; font-size: 1.05rem; line-height: 1.25; }
-.lv-calc small { white-space: nowrap; letter-spacing: -.02em; }
-.lv-calc small, .lv-foot small { display: block; font-family: var(--f-body); font-size: .8rem; color: var(--muted); }
-.lv-page .blank { min-width: 0; width: 100%; max-width: 9ch; border-bottom-color: var(--line); }
-.lv-side { grid-column: span 2; padding-inline: 2px; font-family: var(--f-body); font-size: .9rem; color: var(--muted); }
-.lv-add { padding: 14px 0; font-family: var(--f-body); font-size: 1rem; }
-.lv-foot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; align-items: center; border-top: 2px solid var(--paper-ink); padding-top: 12px; font-size: 1rem; }
-.lv-foot > span:nth-child(odd) { font-family: var(--f-body); color: var(--muted); }
-.lv-foot input { max-width: 14ch; min-height: 44px; }
-.lv-foot .lv-mis { font-size: 1.4rem; font-weight: 700; padding-top: 6px; }
-.lv-foot .pill { vertical-align: middle; font-family: var(--f-body); }
-.lv-next { margin: 0; padding-top: 12px; font-family: var(--f-body); font-size: 1.1rem; font-weight: 600; }
-#lv-next .notice { margin-top: 12px; font-family: var(--f-body); font-size: 1rem; }
-.lv-page .hair { flex-direction: row; font-family: var(--f-body); }
-.lv-page .hair-group { flex-wrap: nowrap; }
-.lv-page .hair-group > .small { font-family: var(--f-body); min-width: 5em; }
-.lv-page .hair input { width: 6em; flex: 1; min-height: 42px; font-size: 1rem; }
-@media (max-width: 599px) { .lv-page .hair-group { width: 100%; } .lv-page .hair { flex: 1; } }
-@media (max-width: 599px) { .lv-page .lv-line input[inputmode], .lv-calc { font-size: 1rem; } }
-@media (min-width: 600px) { .lv { --lv-top: 80px; } }
-@media (min-width: 980px) { .lv { --lv-top: 112px; } }
-@media (min-width: 760px) {
-  .paper.lv-page { padding: 18px 24px 24px; }
-  .lv-line { grid-template-columns: 1.3fr repeat(4, minmax(0, 1fr)) 1.7fr 84px; gap: 0 12px; }
-  .lv-top { display: contents; }
-  .lv-line > *, .lv-top > * { order: 1; }
-  .lv-line .lv-sta { order: 0; }
-  .lv-line .lv-note { order: 2; }
-  .lv-line .lv-x { order: 3; justify-self: end; }
-  .lv-cols .lv-sta, .lv-cols .lv-note, .lv-cols .lv-x { display: block; }
-  .lv-item { padding: 6px 0; }
+/* Level run: an open, hardbound orange field book, filled out in pencil.
+   Everything on the page is a whole number of ruled lines (--rule) tall, so the
+   writing always sits on the lines. Phones show the left page, with the
+   description on the line under each point; wide screens show both pages. */
+.lv { --rule: 40px; --pen: clamp(16px, 5.75vw, 27px); --top: 14px; --edge: 9px; --gut: 16px; --sliver: 10px; --in: 6px;
+  width: 100%; margin-inline: auto; }
+.fb { position: relative; isolation: isolate; padding: var(--edge) calc(var(--gut) + var(--sliver)) calc(var(--edge) + 5px) var(--edge); color-scheme: light;
+  border-radius: 9px 0 0 9px; background: linear-gradient(100deg, #f0692a, #d9500f 45%, #b8420b);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45), inset 1px 0 0 rgba(255,255,255,.25), inset 0 -2px 2px rgba(90,25,0,.55),
+    0 1px 1px rgba(20,25,20,.35), 0 6px 8px -2px rgba(20,25,20,.35), 0 22px 30px -10px rgba(20,25,20,.5);
+  /* the pencil, the inks and the paper never change with the app's theme */
+  --ink: #32383f; --muted: #6d7378; --red: #b3322b; --line-h: rgba(70,140,165,.42); --line-v: rgba(196,72,66,.5); --mark: rgba(255,214,64,.5); }
+@media (max-width: 899px) { .fb { margin: 0 calc(-1 * max(16px, env(safe-area-inset-right, 0px))) 0 -8px; width: auto; } }
+
+/* The leaves: paper, grain, ruling, and the shading of a page that curves into the spine.
+   The stepped shadows are the edges of the pages underneath. */
+.fb-leaf { position: absolute; z-index: -2; top: var(--edge); bottom: calc(var(--edge) + 5px); background-color: #f7f4e4; }
+.fb-l { left: var(--edge); right: var(--sliver); border-radius: 7px 0 0 7px;
+  background-image:
+    linear-gradient(to right, rgba(110,90,40,.16), rgba(110,90,40,0) 5%, rgba(255,255,255,.4) 45%, rgba(255,255,255,0) 76%, rgba(90,72,40,.09) 91%, rgba(70,52,28,.32) 97.5%, rgba(40,28,14,.72)),
+    var(--grain),
+    repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--rule) - 1.2px), var(--line-h) calc(var(--rule) - 1.2px), var(--line-h) var(--rule));
+  background-size: auto, 220px 220px, 100% var(--rule); background-position: 0 0, 0 0, 0 var(--top); background-repeat: no-repeat, repeat, repeat;
+  box-shadow: -1px 1px 0 #d8d2b8, -2px 2px 0 #f3eed8, -3px 3px 0 #cfc8ab, -4px 4px 0 #efe9d2, -5px 5px 0 #bdb595, -5px 6px 4px rgba(60,20,0,.6); }
+.fb-r { right: 0; width: var(--sliver);
+  background-image: linear-gradient(to right, rgba(40,28,14,.6), rgba(90,72,40,.12) 60%, rgba(255,255,255,.3)),
+    repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--rule) - 1.2px), var(--line-h) calc(var(--rule) - 1.2px), var(--line-h) var(--rule));
+  background-size: auto, 100% var(--rule); background-position: 0 0, 0 var(--top); background-repeat: no-repeat, repeat; }
+.fb { --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .36 0 0 0 0 .2 0 0 0 .24 -.07'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E"); }
+/* The corner is folded up: the next page shows below the crease, the back of this one above it */
+.fb-l::after { content: ""; position: absolute; left: 0; bottom: 0; width: 30px; height: 30px; border-radius: 0 7px 0 7px; box-shadow: 2px -2px 4px -1px rgba(60,45,20,.4);
+  background: linear-gradient(45deg, #efe9d3 0, #d9d1b3 34%, #a99f7c 49.5%, #fffef6 50%, #efe8d0 68%, #ddd5b8); }
+
+/* Six columns, as printed in a level book: Sta, BS, HI, FS, Elev, Adj. A phone has room for five,
+   so the adjusted elevation goes on the line under the elevation. */
+.lv-grid { display: grid; grid-template-columns: 21.3% 16.8% 22.2% 16.8% 22.9%; grid-auto-rows: var(--rule); }
+.fb-cols { position: absolute; z-index: -1; top: calc(var(--edge) + var(--top) + 2 * var(--rule)); bottom: calc(var(--edge) + 5px); left: calc(var(--edge) + var(--in)); right: calc(var(--gut) + var(--sliver)); grid-auto-rows: 100%; }
+.fb-cols i { border-right: 1px solid var(--line-v); }
+.fb-cols i:first-child { box-shadow: 3px 0 0 -2px var(--line-v); }
+.fb-cols i:nth-child(n+5) { display: none; }
+
+.lv-page { padding: var(--top) 0 calc(1.5 * var(--rule)) var(--in); color: var(--ink); min-height: calc(var(--top) + 16 * var(--rule)); font: 700 var(--pen)/calc(var(--rule) - 5px) 'Caveat', 'Segoe Print', 'Bradley Hand', cursive; }
+.lv-page input { font: inherit; color: inherit; background: transparent; border: 0; border-radius: 3px; min-height: 0; height: var(--rule); padding: 5px 2px 0; scroll-margin: 130px 0 150px; }
+.lv-page input:focus, .lv-page input:focus-visible { background: rgba(255,226,110,.6); outline: 2px solid #d98a00; outline-offset: -3px; }
+.lv-page input::placeholder { color: transparent; }
+.lv-page .lv-due::placeholder, .lv-item:focus-within input::placeholder, #l-len::placeholder, .lv-item:first-child .c-note::placeholder { color: var(--muted); opacity: .75; }
+.lv-page .lv-due { background: var(--mark); }
+.lv-page input[aria-invalid="true"] { background: rgba(200,50,40,.18); color: var(--red); }
+.lv-page .blank { display: none; }
+.lv-page .val { font-weight: inherit; }
+.lv-page .fresh { animation: pencilled .5s ease-out; }
+@keyframes pencilled { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -4px 0 0); } }
+
+.lv-grid > span { padding-top: 5px; height: var(--rule); white-space: nowrap; }
+.c-sta { grid-column: 1; } .c-bs { grid-column: 2; } .c-hi { grid-column: 3; } .c-fs { grid-column: 4; } .c-el { grid-column: 5; }
+.lv-page .c-bs, .lv-page .c-hi, .lv-page .c-fs, .lv-page .c-el, .lv-page .c-adj { grid-row: 1; text-align: center; padding-inline: 0; }
+.lv-page .c-sta { grid-row: 1; }
+.lv-page .c-adj { grid-row: 2; grid-column: 5; color: var(--red); }
+.lv-page .c-note { grid-row: 2; grid-column: 1 / 5; font-size: .92em; padding-left: 12px; }
+.lv-side .c-sta { grid-column: 1 / 4; }
+.lv-page button.lv-x { position: relative; z-index: 1; grid-row: 2; grid-column: 4; justify-self: end; visibility: hidden; min-height: 0; height: calc(var(--rule) - 6px); margin: 3px 0; padding: 0 10px; background: #f5f1dd; border: 1px solid #cfc8ab; color: var(--muted); font: 600 .95rem var(--f-body); }
+.lv-item:focus-within .lv-x, .lv-page .lv-x.danger { visibility: visible; }
+@media (hover: hover) { .lv-item:hover .lv-x { visibility: visible; } }
+.lv-page .lv-x.danger { color: var(--red); border-color: var(--red); }
+
+.lv-head { min-height: calc(2 * var(--rule)); }
+.lv-page .lv-name { font-size: 1.45em; padding-left: 4px; }
+.lv-sub { font-size: .92em; padding: 5px 4px 0; height: var(--rule); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv-page .lv-cols > span { text-align: center; font-size: .92em; }
+.lv-cols > span:not(.c-adj):not(.c-note) { background: linear-gradient(var(--ink), var(--ink)) 50% calc(100% - 1px) / 78% 1.8px no-repeat; }
+.lv-cols .c-adj, .lv-cols .c-note { font-size: .85em; color: var(--muted); }
+.lv-page .lv-cols .c-note { text-align: left; }
+
+/* No two entries by hand sit exactly the same */
+.lv-item:nth-child(3n+1) .c-bs, .lv-item:nth-child(4n+2) .c-el, .lv-item:nth-child(5n) .c-sta { transform: rotate(-.9deg); }
+.lv-item:nth-child(2n) .c-hi, .lv-item:nth-child(3n) .c-fs, .lv-item:nth-child(4n+3) .c-note { transform: rotate(.7deg) translateY(1px); }
+.lv-item:nth-child(3n+2) .c-sta, .lv-item:nth-child(2n+1) .c-fs, .lv-item:nth-child(4n) .c-bs { transform: translate(-1px, -1px) rotate(-.4deg); }
+.lv-page input:focus { transform: none; }
+
+/* The checks at the foot, worked the way they are by hand: sums ruled off under
+   their columns, then closing less known gives the misclosure, circled. */
+.lv-sum > .c-bs, .lv-sum > .c-fs, .lv-mis .f-v { background: linear-gradient(var(--ink), var(--ink)) 50% 2px / 88% 1.8px no-repeat; }
+.f-k { grid-column: 1 / 5; padding-left: 2px; }
+.f-v { grid-column: 5; text-align: center; padding: 5px 0 0; height: var(--rule); }
+.f-v input { text-align: center; padding-inline: 0; margin-top: -5px; }
+.lv-page:not(.lv-started) .lv-sum, .lv-page:not(.lv-closed) .lv-f { display: none; }
+.lv-mis .f-v > span { position: relative; }
+.lv-mised .lv-mis .f-v > span::after { content: ""; position: absolute; inset: 3px -9px 1px -11px; border: 2px solid #2f7a4a; border-radius: 52% 48% 55% 45% / 58% 46% 54% 42%; transform: rotate(-3deg); pointer-events: none; }
+.lv-over .lv-mis .f-v > span::after { border-color: var(--red); }
+.lv-verdict { height: var(--rule); padding: 5px 4px 0; text-align: right; font-size: 1.1em; }
+.lv-verdict .ok { color: #2f7a4a; } .lv-verdict .over { color: var(--red); }
+
+/* Stadia hairs, one ruled line for each set */
+.lv-page .hairs { gap: 0; font-size: .85em; }
+.lv-page .hair-group { display: flex; flex-wrap: nowrap; width: 100%; height: var(--rule); gap: 6px; padding-left: 12px; }
+.lv-page .hair-group > .small { font: inherit; color: var(--muted); min-width: 4.2em; padding-top: 5px; }
+.lv-page .hair { flex: 1; flex-direction: row; height: var(--rule); padding-top: 5px; font: inherit; font-size: 1em; color: var(--muted); }
+.lv-page .hair input { flex: 1; width: 4em; color: var(--ink); margin-top: -5px; background: rgba(255,255,255,.5); box-shadow: inset 0 0 0 1px rgba(52,58,66,.12); }
+
+/* What to read next, kept in reach at the bottom of the screen while the run is open */
+.lv-bar { display: grid; gap: 8px; padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px)); }
+.lv-bar.stuck { position: sticky; bottom: 0; z-index: 4; margin-inline: -16px; padding-inline: 16px; background: var(--bg); box-shadow: 0 -1px 0 var(--line), 0 -8px 16px -8px rgba(16,35,28,.35); }
+.lv-bar p { margin: 0; font-size: 1.1rem; font-weight: 600; }
+
+@media (min-width: 900px) {
+  .lv { --rule: 36px; --pen: clamp(19px, 2.2vw, 25px); --gut: 44px; --in: 14px; --top: 22px; --edge: 12px; max-width: 1140px; }
+  .fb { padding-right: var(--edge); border-radius: 12px; }
+  /* the spine, seen between the leaves at the top and bottom of the cover */
+  .fb::before { content: ""; position: absolute; z-index: -3; inset: 0 calc(50% - 22px); background: linear-gradient(to right, rgba(80,20,0,0), rgba(70,18,0,.55) 45%, rgba(255,190,140,.35) 52%, rgba(70,18,0,.5) 60%, rgba(80,20,0,0)); }
+  .fb-l { right: 50%; border-radius: 9px 2px 2px 9px; }
+  .fb-r { left: 50%; right: var(--edge); width: auto; border-radius: 2px 9px 9px 2px;
+    background-image:
+      linear-gradient(to left, rgba(110,90,40,.16), rgba(110,90,40,0) 5%, rgba(255,255,255,.5) 40%, rgba(255,255,255,0) 72%, rgba(90,72,40,.10) 90%, rgba(70,52,28,.32) 97.5%, rgba(40,28,14,.66)),
+      var(--grain),
+      repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--rule) - 1.2px), var(--line-h) calc(var(--rule) - 1.2px), var(--line-h) var(--rule)),
+      repeating-linear-gradient(to right, transparent 0, transparent calc(var(--rule) - 1px), rgba(70,140,165,.26) calc(var(--rule) - 1px), rgba(70,140,165,.26) var(--rule));
+    background-size: auto, 220px 220px, 100% var(--rule), var(--rule) 100%; background-position: 0 0, 0 0, 0 var(--top), 0 0; background-repeat: no-repeat, repeat, repeat, repeat;
+    box-shadow: 1px 1px 0 #d8d2b8, 2px 2px 0 #f3eed8, 3px 3px 0 #cfc8ab, 4px 4px 0 #efe9d2, 5px 5px 0 #bdb595, 5px 6px 4px rgba(60,20,0,.6); }
+  .lv-page { padding-inline: var(--in); min-height: calc(var(--top) + 18 * var(--rule)); }
+  .lv-bar.stuck { margin-inline: 0; border-radius: 10px 10px 0 0; }
+  .lv-grid { --half: calc(50% - var(--gut) / 2);
+    grid-template-columns: calc(var(--half) * .19) calc(var(--half) * .145) calc(var(--half) * .175) calc(var(--half) * .145) calc(var(--half) * .1725) calc(var(--half) * .1725) var(--gut) minmax(0, 1fr); }
+  .fb-cols { left: calc(var(--edge) + var(--in)); right: calc(var(--edge) + var(--in)); }
+  .fb-cols i:nth-child(5) { display: block; }
+  .lv-page .c-adj { grid-row: 1; grid-column: 6; }
+  .lv-page .c-note { grid-row: 1; grid-column: 8; font-size: 1em; padding-left: 4px; }
+  .lv-page button.lv-x { grid-row: 1; grid-column: 8; }
+  .lv-page .lv-cols .c-adj, .lv-page .lv-cols .c-note { font-size: 1em; color: var(--ink); }
+  .lv-cols > .c-adj { background: linear-gradient(var(--ink), var(--ink)) 50% calc(100% - 1px) / 78% 1.8px no-repeat; }
+  .lv-page .lv-cols .c-note { text-decoration: underline; text-underline-offset: 7px; text-decoration-thickness: 1.8px; }
+  .lv-head { display: grid; grid-template-columns: calc(50% - var(--gut) / 2) minmax(0, 1fr); gap: 0 var(--gut); }
+  .lv-sub { font-size: 1em; }
+  .lv-verdict, .lv-page .hairs { width: calc(50% - var(--gut) / 2); }
+  .lv-verdict { padding-right: calc((50% - var(--gut) / 2) * .1725 + 4px); }
 }
-@media print { .lv-cols { position: static; } }
+/* A paper page in a dark room is still paper, only dimmer */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fb { filter: brightness(.86); } }
+:root[data-theme="dark"] .fb { filter: brightness(.86); }
+@media print { .fb { box-shadow: none; background: none; filter: none; } .fb::before { display: none; } .lv-page input::placeholder, .lv-page .lv-due { color: transparent !important; background: none; } }
+@media (prefers-reduced-motion: reduce) { .lv-page .fresh { animation: none; } }
 
 /* Optional stadia hairs on a line under each reading */
 .hairs { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }

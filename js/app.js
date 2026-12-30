@@ -971,27 +971,33 @@ function viewLevel() {
   if (l.rows.length > 2 && !end.close && !levRead(end) && !filled(end.desc) && end.sta === l.rows[0].sta) l.rows.pop();
   growLevel(l);
   const open = document.getElementById('lv-set')?.open;
+  const foot = (k, v, cls = '') => `<div class="lv-grid lv-f ${cls}"><span class="f-k">${k}</span><div class="f-v">${v}</div></div>`;
   $main.innerHTML = `
   <div class="stack lv">
-    <div class="paper lv-page">
-      <div class="paper-head">
-        <input id="l-name" class="lv-name" data-l="name" value="${esc(l.name)}" aria-label="Level run name">
-        <div class="small">${esc(liveSheet.sheetJobLine(j, [l.kind === 'loop' ? 'Closed loop' : 'Benchmark to benchmark', u]))}</div>
+    <div class="fb">
+      <div class="fb-leaf fb-l" aria-hidden="true"></div><div class="fb-leaf fb-r" aria-hidden="true"></div>
+      <div class="fb-cols lv-grid" aria-hidden="true">${'<i></i>'.repeat(6)}</div>
+      <div class="lv-page">
+        <div class="lv-head">
+          <input id="l-name" class="lv-name" data-l="name" value="${esc(l.name)}" autocomplete="off" aria-label="Level run name">
+          <div class="lv-sub">${esc(liveSheet.sheetJobLine(j, [l.kind === 'loop' ? 'Closed loop' : 'BM to BM', u]).replaceAll(' · ', ', '))}</div>
+        </div>
+        <div class="lv-grid lv-cols"><span class="c-sta">Sta.</span><span class="c-bs">BS +</span><span class="c-hi">HI</span><span class="c-fs">FS −</span><span class="c-el">Elev.</span><span class="c-adj">Adj.</span><span class="c-note">Description</span></div>
+        <div id="lv-rows">${l.rows.map((r, i) => levelLine(l, r, i)).join('')}</div>
+        <div class="lv-grid lv-sum"><span class="c-sta">Sum</span><span class="c-bs" id="lv-sbs"></span><span class="c-fs" id="lv-sfs"></span><span class="c-el" id="lv-sum"></span></div>
+        ${foot('Closing elev.', '<span id="lv-ce"></span>')}
+        ${foot('Known elev.', l.kind === 'connecting' ? `<input id="l-ee" inputmode="decimal" autocomplete="off" data-l="endElev" value="${esc(l.endElev)}" placeholder="Elev." aria-label="Known elevation of the closing benchmark (${u})">` : '<span id="lv-ke"></span>')}
+        ${foot('Misclosure', '<span id="lv-mis"></span>', 'lv-mis')}
+        ${foot(`Run length, ${u}`, `<input id="l-len" inputmode="decimal" autocomplete="off" data-l="length" value="${esc(l.length)}" aria-label="Run length (${u})">`)}
+        ${foot('Allowable', '<span id="lv-al"></span>')}
+        <div class="lv-verdict" id="lv-ok"></div>
       </div>
-      <div class="lv-line lv-cols" aria-hidden="true"><span class="lv-sta">Station</span><span>BS (+)</span><span>HI</span><span>FS (−)</span><span>Elev.</span><span class="lv-note">Note</span><span class="lv-x"></span></div>
-      <div id="lv-rows">${l.rows.map((r, i) => levelLine(l, r, i)).join('')}</div>
-      <div id="lv-next" class="no-print" aria-live="polite"></div>
-      <div class="row lv-add no-print">
+    </div>
+    <div class="lv-bar no-print" id="lv-bar">
+      <div id="lv-next" aria-live="polite"></div>
+      <div class="row">
         <button data-act="lev-side">+ Side shot</button>
         <button data-act="lev-close" id="lv-close">${l.kind === 'loop' ? `Close on ${esc(l.rows[0].sta || 'BM')}` : 'Close on benchmark'}</button>
-      </div>
-      <div class="lv-foot">
-        <span>ΣBS − ΣFS</span><span id="lv-sum"></span>
-        <span>Closing elev.</span><span id="lv-ce"></span>
-        <span>Known elev.</span>${l.kind === 'connecting' ? `<input id="l-ee" inputmode="decimal" data-l="endElev" value="${esc(l.endElev)}" aria-label="Known elevation of the closing benchmark (${u})">` : '<span id="lv-ke"></span>'}
-        <span>Run length</span><input id="l-len" inputmode="decimal" data-l="length" value="${esc(l.length)}" aria-label="Run length (${u})">
-        <span>Allowable</span><span id="lv-al"></span>
-        <span class="lv-mis">Misclosure</span><span class="lv-mis" id="lv-mis"></span>
       </div>
     </div>
     <div id="results" class="stack"></div>
@@ -1015,21 +1021,23 @@ function viewLevel() {
   renderLevelResults();
 }
 
-/** One point on the page: its name and note, then BS, HI, FS and elevation. */
+// Long names are written smaller so they still fit the station column (16px stops iOS zooming in).
+const staSize = (name) => { const n = String(name ?? '').length; return n > 6 ? `font-size:max(16px,${(6.6 / n).toFixed(2)}em)` : ''; };
+
+/** One point in the book. A side shot has no BS or HI, so its name runs across those columns. */
 function levelLine(l, r, i) {
   const side = i > 0 && levSide(r);
   const name = esc(r.sta || `line ${i + 1}`);
-  const read = (f, what) => `<input id="lr${i}-${f}" inputmode="decimal" enterkeyhint="next" autocomplete="off" data-lrow="${i}" data-f="${f}" value="${esc(r[f])}" aria-label="${what}, ${name}">`;
-  return `<div class="lv-item"><div class="lv-line">
-    <div class="lv-top">
-      <input id="lr${i}-sta" class="lv-sta" autocomplete="off" data-lrow="${i}" data-f="sta" value="${esc(r.sta)}" placeholder="${side ? 'Side shot' : 'Point'}" aria-label="Point name, line ${i + 1}">
-      <input id="lr${i}-d" class="lv-note" autocomplete="off" data-lrow="${i}" data-f="desc" value="${esc(r.desc)}" placeholder="Note" aria-label="Note, ${name}">
-      ${i === 0 ? '<span class="lv-x"></span>' : `<button class="ghost icon-btn lv-x no-print" data-act="del-lrow" data-i="${i}" aria-label="Remove ${name}">✕</button>`}
-    </div>
-    ${side ? '<span class="lv-side">Side shot</span>' : `${read('bs', 'Backsight')}<span class="lv-calc" id="lv-h${i}"></span>`}
-    ${i === 0 ? '<span></span>' : side ? read('is', 'Side shot reading') : read('fs', 'Foresight')}
-    ${i === 0 ? `<input id="l-se" inputmode="decimal" enterkeyhint="next" autocomplete="off" data-l="startElev" value="${esc(l.startElev)}" placeholder="Elev." aria-label="Starting benchmark elevation">` : `<span class="lv-calc" id="lv-e${i}"></span>`}
-  </div>${!side && filled(r.is) ? `<label class="hair">Side shot reading ${read('is', 'Side shot reading')}</label>` : ''}${l.stadia === 'on' ? stadiaRow(r, i) : ''}</div>`;
+  const read = (f, what, ph) => `<input id="lr${i}-${f}" class="c-${f === 'is' ? 'fs' : f}" inputmode="decimal" enterkeyhint="next" autocomplete="off" data-lrow="${i}" data-f="${f}" value="${esc(r[f])}" placeholder="${ph}" aria-label="${what}, ${name}">`;
+  return `<div class="lv-item${side ? ' lv-side' : ''}"><div class="lv-grid">
+    <input id="lr${i}-sta" class="c-sta" autocomplete="off" data-lrow="${i}" data-f="sta" value="${esc(r.sta)}" placeholder="${side ? 'Side shot name' : 'Point'}" aria-label="Point name, line ${i + 1}" style="${side ? '' : staSize(r.sta)}">
+    ${side ? '' : `${read('bs', 'Backsight', 'BS')}<span class="c-hi" id="lv-h${i}"></span>`}
+    ${i === 0 ? '' : side ? read('is', 'Side shot reading', 'FS') : read('fs', 'Foresight', 'FS')}
+    ${i === 0 ? `<input id="l-se" class="c-el" inputmode="decimal" enterkeyhint="next" autocomplete="off" data-l="startElev" value="${esc(l.startElev)}" placeholder="Elev." aria-label="Starting benchmark elevation">` : `<span class="c-el" id="lv-e${i}"></span>`}
+    <span class="c-adj" id="lv-a${i}"></span>
+    <input id="lr${i}-d" class="c-note" autocomplete="off" data-lrow="${i}" data-f="desc" value="${esc(r.desc)}" placeholder="Description" aria-label="Description, ${name}">
+    ${i === 0 ? '' : `<button class="lv-x no-print" data-act="del-lrow" data-i="${i}" aria-label="Remove ${name}">✕</button>`}
+  </div>${!side && filled(r.is) ? `<label class="hair">Side shot reading ${read('is', 'Side shot reading', '')}</label>` : ''}${l.stadia === 'on' ? stadiaRow(r, i) : ''}</div>`;
 }
 
 // The stadia hairs for one point, on a line of their own under it.
@@ -1043,13 +1051,16 @@ function stadiaRow(r, i) {
   </div>`;
 }
 
-/** What to read next, for a run that is still going. */
+/** What to read next in a run that is still going, and the box it goes in. */
 function levelNext(l) {
-  const first = l.rows[0], last = l.rows.at(-1);
-  if (!filled(l.startElev)) return `Next: write in the elevation of ${first.sta || 'the benchmark'}`;
-  if (!filled(first.bs)) return `Next: backsight on ${first.sta || 'the benchmark'}`;
-  if (!levRead(last)) return `Next: ${levSide(last) ? 'side shot' : 'foresight'} on ${last.sta || 'the next point'}`;
-  return `Next: backsight on ${last.sta || 'this point'}, or close the run`;
+  const first = l.rows[0], last = l.rows.at(-1), n = l.rows.length - 1;
+  if (!filled(l.startElev)) return ['l-se', `Next: write in the elevation of ${first.sta || 'the benchmark'}`];
+  if (!filled(first.bs)) return ['lr0-bs', `Next: backsight on ${first.sta || 'the benchmark'}`];
+  // A side shot added above the next point is read before it
+  const open = l.rows.findIndex((r, i) => i > 0 && levSide(r) && !levRead(r));
+  if (open > 0) return [`lr${open}-is`, `Next: side shot on ${l.rows[open].sta || 'the point'}`];
+  if (!levRead(last)) return [`lr${n}-fs`, `Next: foresight on ${last.sta || 'the next point'}`];
+  return [`lr${n}-bs`, `Next: backsight on ${last.sta || 'this point'}, or close the run`];
 }
 
 let lastLevel = null;
@@ -1068,29 +1079,43 @@ function renderLevelResults() {
   lastLevel = r;
 
   const book = levelBook(l);
-  const put = (id, v, extra = '') => { const n = document.getElementById(id); if (n) n.innerHTML = v + extra; };
-  const val1 = (k, x) => liveSheet.sheetVal(k, Number.isFinite(x) ? fx(x, d) : '');
+  const put = (id, html) => { const n = document.getElementById(id); if (n) n.innerHTML = html; };
+  const wr = (id, x, fmt = fx) => put(id, liveSheet.sheetVal(id, Number.isFinite(x) ? fmt(x, d) : ''));
   // computeLevel skips unread lines, so match its rows back to the page by the raw row
   const adj = new Map((r?.adjusted ? r.rows : []).map((x) => [x.src, x.adjElev]));
   l.rows.forEach((x, i) => {
     const b = book.rows[i];
-    put(`lv-h${i}`, i === 0 || filled(x.bs) ? val1(`l${i}h`, b.hi) : '');
-    if (i > 0) put(`lv-e${i}`, val1(`l${i}e`, b.elev), adj.has(x) ? `<small>adj <span data-k="l${i}a">${fx(adj.get(x), d)}</span></small>` : '');
+    wr(`lv-h${i}`, filled(x.bs) ? b.hi : NaN);
+    if (i > 0) wr(`lv-e${i}`, b.elev);
+    wr(`lv-a${i}`, adj.get(x) ?? NaN);
   });
   const closed = r && !r.open;
-  const hasMis = closed && Number.isFinite(r.misclosure);
-  put('lv-sum', liveSheet.sheetVal('sum', book.sumBS || book.sumFS ? `${fx(book.sumBS, d)} − ${fx(book.sumFS, d)} = ${fxs(book.sumBS - book.sumFS, d)}` : ''));
-  put('lv-ce', val1('ce', closed ? r.computedEnd : NaN));
-  put('lv-ke', val1('ke', num(l.startElev)));
-  put('lv-al', liveSheet.sheetVal('al', hasMis && Number.isFinite(r.allowable) ? `±${fx(r.allowable, d)} ${u}` : ''), hasMis && !Number.isFinite(r.allowable) ? ' <small>needs the run length</small>' : '');
-  put('lv-mis', liveSheet.sheetVal('mis', hasMis ? `${fxs(r.misclosure, d)} ${u}` : ''), !hasMis || r.pass == null ? '' : r.pass ? ' <span class="pill good">Within allowable</span>' : ' <span class="pill bad">Over allowable</span>');
+  const hasMis = closed && Number.isFinite(r.misclosure), hasAl = hasMis && Number.isFinite(r.allowable);
+  const any = book.sumBS || book.sumFS;
+  wr('lv-sbs', any ? book.sumBS : NaN); wr('lv-sfs', any ? book.sumFS : NaN); wr('lv-sum', any ? book.sumBS - book.sumFS : NaN, fxs);
+  wr('lv-ce', closed ? r.computedEnd : NaN);
+  wr('lv-ke', num(l.startElev));
+  wr('lv-mis', hasMis ? r.misclosure : NaN, fxs);
+  wr('lv-al', hasAl ? r.allowable : NaN, (x) => `±${fx(x, d)}`);
+  put('lv-ok', !hasMis || r.pass == null ? '' : r.pass ? '<span class="ok">Within allowable ✓</span>' : '<span class="over">Over allowable ✗</span>');
+  // The closing sums are written in only once there is something to close
+  page.classList.toggle('lv-started', l.rows.some((x, i) => i > 0 && filled(x.fs)));
+  page.classList.toggle('lv-closed', !!closed);
+  page.classList.toggle('lv-mised', !!hasMis);
+  page.classList.toggle('lv-over', r?.pass === false);
   const len = document.getElementById('l-len');
-  if (len) len.placeholder = r?.lengthSource === 'stadia' ? `${fx(r.length, 1)} from stadia` : '';
+  if (len) len.placeholder = r?.lengthSource === 'stadia' ? fx(r.length, 1) : '';
   const last = l.rows.at(-1), close = document.getElementById('lv-close');
   const closing = !levSide(last) && !filled(last.bs) && l.rows.length > 1 && !isTurningPoint(last.sta);
   if (close) close.style.display = closing ? 'none' : '';
 
-  put('lv-next', problem ? `<div class="notice">${esc(problem)}</div>` : hasMis ? '' : `<p class="lv-next">${esc(closed ? 'Write in the known elevation of the closing benchmark to get the misclosure' : levelNext(l))}</p>`);
+  // The next box to fill is marked on the page, and named in the bar under it
+  const [due, next] = !hasMis && closed ? ['l-ee', 'Next: write in the known elevation of the closing benchmark']
+    : !hasMis ? levelNext(l) : !hasAl && !filled(l.length) ? ['l-len', 'Write in the run length to check it against the allowable'] : [];
+  page.querySelectorAll('.lv-due').forEach((n) => n.classList.remove('lv-due'));
+  if (due) document.getElementById(due)?.classList.add('lv-due');
+  put('lv-next', problem ? `<div class="notice">${esc(problem)}</div>` : next ? `<p>${esc(next)}</p>` : '');
+  document.getElementById('lv-bar').classList.toggle('stuck', !hasMis);
   el.innerHTML = `${r ? `<div class="row no-print">
       <button class="primary" data-act="pdf" data-kind="lev">Save PDF</button>
       <button data-act="lev-pts">Update point elevations</button>
@@ -2282,6 +2307,7 @@ $main.addEventListener('input', (e) => {
     const l = lev(), i = +el.dataset.lrow;
     l.rows[i][el.dataset.f] = el.value;
     if (el.dataset.f === 'bs' && growLevel(l)) document.getElementById('lv-rows').insertAdjacentHTML('beforeend', levelLine(l, l.rows.at(-1), l.rows.length - 1));
+    if (el.dataset.f === 'sta' && !el.closest('.lv-side')) el.style.cssText = staSize(el.value);
     if (i === 0 && el.dataset.f === 'sta' && l.kind === 'loop') document.getElementById('lv-close').textContent = `Close on ${el.value || 'BM'}`;
     persist();
     renderLevelResults(); return;
@@ -2364,6 +2390,10 @@ $main.addEventListener('change', (e) => {
   }
 });
 
+// The ✕ on a level line shows only while that line is in use, so pressing it must
+// not take the focus away and hide it before the click lands.
+$main.addEventListener('mousedown', (e) => { if (e.target.closest('.lv-x')) e.preventDefault(); });
+
 // Enter moves to the next input in the course table, like a data collector
 $main.addEventListener('keydown', (e) => {
   if (e.target.id === 'note-text' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addNote(); return; }
@@ -2382,9 +2412,12 @@ $main.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Enter' && e.target.matches('.lv-page input')) {
-    // Level run: Enter follows the order the rod is read, FS on a point and then its BS
+    // Level run: Enter follows the order the rod is read, FS on a point and then its BS,
     e.preventDefault();
-    const order = ['l-se', ...lev().rows.flatMap((r, i) => [`lr${i}-fs`, `lr${i}-is`, `lr${i}-bs`])].filter((id) => document.getElementById(id));
+    // and the closing point goes on to the boxes in the closing sums.
+    const rows = lev().rows, end = rows.length - 1;
+    const done = end > 0 && !filled(rows[end].bs) && !levSide(rows[end]) && !isTurningPoint(rows[end].sta);
+    const order = ['l-se', ...rows.flatMap((r, i) => [`lr${i}-fs`, `lr${i}-is`, ...(done && i === end ? [] : [`lr${i}-bs`])]), 'l-ee', 'l-len'].filter((id) => document.getElementById(id)?.offsetParent);
     const id = e.target.id, line = /^lr\d+-/.exec(id)?.[0];
     const next = order.includes(id) ? order[order.indexOf(id) + 1] : order.find((x) => line && x.startsWith(line));
     if (next) document.getElementById(next).focus(); else e.target.blur();
