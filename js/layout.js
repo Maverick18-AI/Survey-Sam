@@ -120,7 +120,7 @@ export function onSiteText(page) {
 
 /** The day as plain text, to paste into an email or a message. */
 export function layoutText(job, page) {
-  const L = ['DAILY LAYOUT NOTES'];
+  const L = ['DAILY FIELD NOTES (CONSTRUCTION LAYOUT)'];
   if (!job.quick) L.push(`Job: ${job.name}${job.client ? ` (${job.client})` : ''}`);
   L.push(longDay(page.date));
   if (onSiteText(page)) L.push(`On site: ${onSiteText(page)}`);

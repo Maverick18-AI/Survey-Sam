@@ -56,7 +56,7 @@ export function renderLayout($main, ctx) {
       <div class="fb-leaf fb-l" aria-hidden="true"></div><div class="fb-leaf fb-r" aria-hidden="true"></div>
       <div class="lv-page">
         <div class="dl-two">
-          <h1 class="dl-title">Layout notes</h1>
+          <h1 class="dl-title">Daily field notes (construction layout)</h1>
           <div class="dl-sub">${esc([job.quick ? '' : job.name, longDay(page.date)].filter(Boolean).join(', '))}</div>
         </div>
         <div class="dl-two">
