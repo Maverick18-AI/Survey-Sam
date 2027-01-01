@@ -435,6 +435,50 @@ details > summary { cursor: pointer; min-height: 32px; display: list-item; }
 @media print { .fb { box-shadow: none; background: none; filter: none; } .fb::before { display: none; } .lv-page input::placeholder, .lv-page .lv-due { color: transparent !important; background: none; } }
 @media (prefers-reduced-motion: reduce) { .lv-page .fresh { animation: none; } }
 
+/* Daily layout notes: the same book, written on like the level run. Header lines, then
+   time, work and quantity, with where and how on the line under it (the right page on wide screens). */
+.dl .lv-page { line-height: var(--rule); }
+.dl textarea { display: block; width: 100%; min-height: 0; height: var(--rule); margin: 0; padding: 0 2px; position: relative; top: 3px; border: 0; border-radius: 3px; background: transparent; color: inherit; font: inherit; resize: none; overflow: hidden; scroll-margin: 90px 0 150px; }
+.dl textarea:focus, .dl textarea:focus-visible { background: rgba(255,226,110,.6); outline: 2px solid #d98a00; outline-offset: -3px; }
+.dl textarea::placeholder { color: transparent; }
+.dl textarea:focus::placeholder, .dl-row:focus-within textarea::placeholder, .dl-row:last-child textarea::placeholder, .dl .dl-site input::placeholder { color: var(--muted); opacity: .75; }
+.dl .dl-title { margin: 0; padding: 3px 4px 0; font: inherit; font-size: 1.45em; line-height: var(--rule); color: inherit; text-transform: none; letter-spacing: 0; }
+.dl-sub { padding: 3px 4px 0; font-size: .92em; line-height: var(--rule); min-height: var(--rule); }
+.dl-line { display: grid; grid-template-columns: 4.3em minmax(0, 1fr); align-items: start; font: inherit; color: inherit; gap: 0; }
+.dl-line > span { padding: 3px 0 0 4px; height: var(--rule); color: var(--muted); font-size: .92em; white-space: nowrap; }
+.dl-line > div { padding: 3px 2px 0; min-height: var(--rule); margin-bottom: -3px; }
+.dl-line:empty { display: none; }
+.dl .dl-site > div { display: flex; padding: 0; margin: 0; height: var(--rule); }
+.dl .dl-site input { width: 3.6em; flex: none; padding: 3px 2px 0; }
+.dl-site i, .dl-site b { font: inherit; padding-top: 3px; } .dl-site i { padding-inline: 2px 6px; color: var(--muted); } .dl-site b { padding-left: 8px; white-space: nowrap; }
+.dl-from { position: relative; top: 3px; padding-left: 4px; font-size: .92em; line-height: var(--rule); color: var(--red); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dl-table { position: relative; margin-top: var(--rule); }
+.dl-row, .dl-rules { display: grid; grid-template-columns: 17% minmax(0, 1fr) 23%; }
+.dl-row { position: relative; align-items: start; }
+.dl-rules { position: absolute; inset: 0; z-index: -1; }
+.dl-rules i { border-right: 1px solid var(--line-v); }
+.dl-rules i:first-child { box-shadow: 3px 0 0 -2px var(--line-v); }
+.dl .d-time { grid-column: 1; } .dl .d-what { grid-column: 2; padding-left: 7px; } .dl .d-qty { grid-column: 3; text-align: center; }
+.dl .d-where { grid-column: 2 / 4; font-size: .92em; padding-left: 16px; }
+.dl-cols > span { height: var(--rule); padding-top: 3px; text-align: center; font-size: .92em; }
+.dl-cols > span:not(.d-where) { background: linear-gradient(var(--ink), var(--ink)) 50% calc(100% - 1px) / 78% 1.8px no-repeat; }
+.dl .dl-cols .d-where { text-align: left; color: var(--muted); font-size: .85em; }
+.dl button.lv-x { position: absolute; right: 2px; bottom: 0; }
+.dl-row:focus-within .lv-x { visibility: visible; }
+@media (hover: hover) { .dl-row:hover .lv-x { visibility: visible; } }
+.dl-foot { margin-top: var(--rule); }
+.dl-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.dl-chips .chip { flex: none; min-height: 44px; }
+@media (min-width: 900px) {
+  .dl-two { display: grid; grid-template-columns: calc(50% - var(--gut) / 2) minmax(0, 1fr); gap: 0 var(--gut); align-items: start; }
+  .dl-sub { font-size: 1em; }
+  .dl-row, .dl-rules { --half: calc(50% - var(--gut) / 2); grid-template-columns: calc(var(--half) * .15) calc(var(--half) * .62) calc(var(--half) * .23) var(--gut) minmax(0, 1fr); }
+  .dl .d-where { grid-column: 5; font-size: 1em; padding-left: 4px; }
+  .dl .dl-cols .d-where { font-size: 1em; color: var(--ink); text-decoration: underline; text-underline-offset: 7px; text-decoration-thickness: 1.8px; }
+  .dl-chips { flex-wrap: wrap; overflow: visible; }
+}
+@media print { .dl textarea::placeholder { color: transparent !important; } }
+
 /* The traverse, sewer and control tie sheets: one page of the same book, beside the
    inputs on wide screens and under them on phones. The page is sized from its own
    width (cqi), and every line is one rule tall so long values run on to the next line. */

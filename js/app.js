@@ -19,6 +19,7 @@ import { renderCurves, curvePdf } from './curves-view.js';
 import { renderLineOffsets, lineOffsetPdf, offsetIcon } from './offset-view.js';
 import { renderSettings } from './settings-view.js';
 import { renderGrade, gradePdf } from './grade-view.js';
+import { renderLayout, layoutPdf, layoutIcon } from './layout-view.js';
 import { renderImport } from './import-view.js';
 import { renderFiles, filesIcon } from './files-view.js';
 import { openKmzDialog } from './kmz-view.js';
@@ -153,6 +154,7 @@ function pdfReport(kind, narrow) {
     case 'curve': return curvePdf(j, ui.curves, o);
     case 'offset': return lineOffsetPdf(j, ui.offset, o);
     case 'grade': return gradePdf(j, ui.grade, o);
+    case 'layout': return layoutPdf(j, o);
     default: return null;
   }
 }
@@ -224,7 +226,7 @@ function openKmz(points, name, file) {
 }
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'newjob', 'jobedit', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'offset', 'grade', 'import', 'files', 'weather', 'monuments', 'settings'];
+const VIEWS = ['jobs', 'newjob', 'jobedit', 'job', 'traverse', 'level', 'sewer', 'notes', 'ties', 'photos', 'cogo', 'points', 'pipes', 'curves', 'offset', 'grade', 'import', 'files', 'weather', 'monuments', 'layout', 'settings'];
 function go(view) {
   ui.view = view; persist();
   if (location.hash.slice(1) !== view) location.hash = view;
@@ -248,7 +250,7 @@ function render() {
   if (v === 'jobedit' || v === 'newjob') crumbs.push(`<a href="#jobs">Jobs</a>`);
   if (v === 'jobedit' && !editJob()) v = 'jobs';
   $crumbs.innerHTML = crumbs.join('');
-  ({ jobs: viewJobs, newjob: viewNewJob, jobedit: viewJobEdit, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, offset: viewOffset, grade: viewGrade, import: viewImport, files: viewFiles, weather: viewWeather, monuments: viewMonuments, settings: viewSettings })[v]();
+  ({ jobs: viewJobs, newjob: viewNewJob, jobedit: viewJobEdit, job: viewJob, traverse: viewTraverse, level: viewLevel, sewer: viewSewer, notes: viewNotes, ties: viewTies, photos: viewPhotos, cogo: viewCogo, points: viewPoints, pipes: viewPipes, curves: viewCurves, offset: viewOffset, grade: viewGrade, import: viewImport, files: viewFiles, weather: viewWeather, monuments: viewMonuments, layout: viewLayout, settings: viewSettings })[v]();
   document.title = j && !j.quick && v !== 'jobs' ? `${j.name} · Survey Sam` : 'Survey Sam';
 }
 
@@ -362,6 +364,11 @@ function viewGrade() {
   renderGrade($main, { job: job(), state: (ui.grade = ui.grade || {}), save: () => persist(), toast, copy: copyText });
 }
 
+// ---------- daily layout notes (js/layout-view.js) ----------
+function viewLayout() {
+  renderLayout($main, { job: job(), save: (now) => persist(now), toast, copy: copyText });
+}
+
 // ---------- data collector import (js/import-view.js) ----------
 function viewImport() {
   renderImport($main, {
@@ -457,6 +464,7 @@ function viewJob() {
     tool('nav', 'offset', offsetIcon, 'Line offsets', 'Points left or right of a line, each offset with its own elevation'),
     tool('nav', 'curves', pic('curves'), 'Curves', 'Horizontal and vertical curves, stakeout deflections'),
     tool('nav', 'points', pic('points'), 'Points', `${j.points.length} in this job · key in, measured, COGO`),
+    tool('nav', 'layout', layoutIcon, 'Layout notes', `${(j.layouts || []).length} day${(j.layouts || []).length === 1 ? '' : 's'} · what was staked out each day`),
     tool('nav', 'notes', pic('notes'), 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`),
     tool('nav', 'ties', pic('ties'), 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`),
     tool('nav', 'monuments', monumentsIcon, 'Boundary notes', `${(j.monuments || []).length} monument${(j.monuments || []).length === 1 ? '' : 's'} · photo, description, matched shot`),
