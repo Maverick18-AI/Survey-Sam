@@ -464,8 +464,8 @@ function viewJob() {
     tool('nav', 'offset', offsetIcon, 'Line offsets', 'Points left or right of a line, each offset with its own elevation'),
     tool('nav', 'curves', pic('curves'), 'Curves', 'Horizontal and vertical curves, stakeout deflections'),
     tool('nav', 'points', pic('points'), 'Points', `${j.points.length} in this job · key in, measured, COGO`),
-    tool('nav', 'layout', layoutIcon, 'Layout notes', `${(j.layouts || []).length} day${(j.layouts || []).length === 1 ? '' : 's'} · what was staked out each day`),
-    tool('nav', 'notes', pic('notes'), 'Field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`),
+    tool('nav', 'layout', layoutIcon, 'Daily field notes (construction layout)', `${(j.layouts || []).length} day${(j.layouts || []).length === 1 ? '' : 's'} · what was staked out each day`),
+    tool('nav', 'notes', pic('notes'), 'Topographical daily field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`),
     tool('nav', 'ties', pic('ties'), 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`),
     tool('nav', 'monuments', monumentsIcon, 'Boundary notes', `${(j.monuments || []).length} monument${(j.monuments || []).length === 1 ? '' : 's'} · photo, description, matched shot`),
     tool('nav', 'photos', pic('photos'), 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`),
@@ -1423,7 +1423,7 @@ function viewNotes() {
   }).join('');
   $main.innerHTML = `
   <div class="stack" style="max-width:760px">
-    <div><div class="eyebrow">Field notes</div><h1>Notes</h1></div>
+    <div><div class="eyebrow">Field notes</div><h1>Topographical daily field notes</h1></div>
     <div class="panel stack" style="gap:10px">
       <div class="row" style="gap:6px">${NOTE_CHIPS.map((c) => `<button type="button" class="chip" data-act="note-chip" data-tag="${c}" aria-pressed="${ui.noteTag === c}">${c}</button>`).join('')}</div>
       <textarea id="note-text" style="min-height:90px;font-family:var(--f-body);font-size:16px">${esc(ui.noteDraft || '')}</textarea>
@@ -2232,8 +2232,8 @@ $main.addEventListener('click', async (e) => {
       break;
     }
     case 'pdf': openPdfDialog(btn.dataset.kind); break;
-    case 'copy-notes': copyText(notesToText(j.notes, j.quick ? 'FIELD NOTES' : `FIELD NOTES - ${j.name}${j.client ? ' (' + j.client + ')' : ''}`, unit(j)), 'Notes copied'); break;
-    case 'notes-file': offerFile(`field_notes_${new Date().toISOString().slice(0, 10)}.txt`, notesToText(j.notes, j.quick ? 'FIELD NOTES' : `FIELD NOTES - ${j.name}`, unit(j))); break;
+    case 'copy-notes': copyText(notesToText(j.notes, j.quick ? 'TOPOGRAPHICAL DAILY FIELD NOTES' : `TOPOGRAPHICAL DAILY FIELD NOTES - ${j.name}${j.client ? ' (' + j.client + ')' : ''}`, unit(j)), 'Notes copied'); break;
+    case 'notes-file': offerFile(`field_notes_${new Date().toISOString().slice(0, 10)}.txt`, notesToText(j.notes, j.quick ? 'TOPOGRAPHICAL DAILY FIELD NOTES' : `TOPOGRAPHICAL DAILY FIELD NOTES - ${j.name}`, unit(j))); break;
     case 'new-tie': {
       const m = j.ties.length ? String(j.ties[j.ties.length - 1].name).match(/^(.*?)(\d+)$/) : null;
       const c = store.newControl(m ? `${m[1]}${+m[2] + 1}` : `CP-${j.ties.length + 1}`);

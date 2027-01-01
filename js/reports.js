@@ -340,7 +340,7 @@ export function notesReport(j, entries, { date = new Date() } = {}) {
   if (sorted.some((e) => e.geo)) blocks.push({ type: 'text', text: GPS_NOTE, gray: 0.4 });
   if (!sorted.length) blocks.push({ type: 'text', text: 'No notes yet.', gray: 0.4 });
   blocks.push({ type: 'notes', min: 4, fill: true });
-  return { title: 'Field notes', sub: sub(j, today(date)), footer: 'Field notes', blocks };
+  return { title: 'Topographical daily field notes', sub: sub(j, today(date)), footer: 'Topographical daily field notes', blocks };
 }
 
 /** One day of layout: who and how, what was staked, totals, problems and what's left. */
@@ -369,7 +369,7 @@ export function layoutReport(j, page, { narrow = false } = {}) {
     blocks.push({ type: 'heading', text: title }, ...String(page[k]).trim().split('\n').map((text) => ({ type: 'text', text })));
   }
   blocks.push({ type: 'notes', min: 3, fill: true });
-  return { title: 'Daily layout notes', sub: sub(j, longDay(page.date)), footer: `Layout notes ${page.date}`, blocks };
+  return { title: 'Daily field notes (construction layout)', sub: sub(j, longDay(page.date)), footer: `Construction layout ${page.date}`, blocks };
 }
 
 /** Photo log: every site photo with when it was taken and its lat/long. Oldest first. */
