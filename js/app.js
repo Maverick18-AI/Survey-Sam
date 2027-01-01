@@ -5,7 +5,7 @@ import {
 } from './angles.js';
 import { computeLevel, LevelError, ORDERS, levelBook, isTurningPoint } from './level.js';
 import { computeStructure, pipeRuns, feetInches, parseMeasure, STRUCTURE_TYPES, SYSTEMS, structureLabel, sheetSystem, migrateSewer } from './sewer.js';
-import { NOTE_CHIPS, notesToText, tieGeometry, tieSheetText, parseTieDirection, resolveTie, tieDirText, tieCheckText } from './notes.js';
+import { notesToText, tieGeometry, tieSheetText, parseTieDirection, resolveTie, tieDirText, tieCheckText } from './notes.js';
 import * as photos from './photos.js';
 import { fixed, signed } from './num.js';
 import { inverse, forward, intersectDirDir, intersectDistDist, intersectDirDist } from './cogo.js';
@@ -154,7 +154,7 @@ function pdfReport(kind, narrow) {
     case 'curve': return curvePdf(j, ui.curves, o);
     case 'offset': return lineOffsetPdf(j, ui.offset, o);
     case 'grade': return gradePdf(j, ui.grade, o);
-    case 'layout': return layoutPdf(j, o);
+    case 'layout': case 'topo': return layoutPdf(j, o);
     default: return null;
   }
 }
@@ -366,7 +366,7 @@ function viewGrade() {
 
 // ---------- daily layout notes (js/layout-view.js) ----------
 function viewLayout() {
-  renderLayout($main, { job: job(), save: (now) => persist(now), toast, copy: copyText });
+  renderLayout($main, { kind: 'layout', job: job(), save: (now) => persist(now), toast, copy: copyText });
 }
 
 // ---------- data collector import (js/import-view.js) ----------
@@ -465,7 +465,7 @@ function viewJob() {
     tool('nav', 'curves', pic('curves'), 'Curves', 'Horizontal and vertical curves, stakeout deflections'),
     tool('nav', 'points', pic('points'), 'Points', `${j.points.length} in this job · key in, measured, COGO`),
     tool('nav', 'layout', layoutIcon, 'Daily field notes (construction layout)', `${(j.layouts || []).length} day${(j.layouts || []).length === 1 ? '' : 's'} · what was staked out each day`),
-    tool('nav', 'notes', pic('notes'), 'Topographical daily field notes', `${j.notes.length} note${j.notes.length === 1 ? '' : 's'} · time-stamped log`),
+    tool('nav', 'notes', pic('notes'), 'Topographical daily field notes', `${(j.topos || []).length} day${(j.topos || []).length === 1 ? '' : 's'} · what was shot each day`),
     tool('nav', 'ties', pic('ties'), 'Control ties', `${j.ties.length} point${j.ties.length === 1 ? '' : 's'} · ties and sketch`),
     tool('nav', 'monuments', monumentsIcon, 'Boundary notes', `${(j.monuments || []).length} monument${(j.monuments || []).length === 1 ? '' : 's'} · photo, description, matched shot`),
     tool('nav', 'photos', pic('photos'), 'Site photos', `${j.photos.length} photo${j.photos.length === 1 ? '' : 's'} · caption and tag`),
@@ -1398,7 +1398,7 @@ function geoLine(item) {
 /** Wait for a fix and put it on each item (notes or photos). Shows progress while waiting. */
 function attachFix(fixPromise, items, what) {
   items.forEach((it) => locating.add(it.id));
-  const redraw = () => { if (ui.view === 'notes') viewNotes(); else if (ui.view === 'photos') viewPhotos(); else if (ui.view === 'monuments') viewMonuments(); };
+  const redraw = () => { if (ui.view === 'photos') viewPhotos(); else if (ui.view === 'monuments') viewMonuments(); };
   fixPromise.then((g) => {
     items.forEach((it) => { it.geo = g; });
     persist(true);
@@ -1407,9 +1407,21 @@ function attachFix(fixPromise, items, what) {
     .finally(() => { items.forEach((it) => locating.delete(it.id)); redraw(); });
 }
 
-// ---------- field notes ----------
+// ---------- topographical daily field notes (js/layout-view.js) ----------
+// A live page per day. Notes from the time-stamped log it replaced stay on the job as
+// job.notes and are listed under the page, where they can still be edited and exported.
 function viewNotes() {
   const j = job();
+  // A note typed in the old log but never added is kept, not lost
+  if (has(ui.noteDraft)) { j.notes.push({ id: store.uid(), time: new Date().toISOString(), tag: ui.noteTag || '', text: ui.noteDraft.trim() }); ui.noteDraft = ''; ui.noteTag = ''; persist(true); }
+  renderLayout($main, {
+    kind: 'topo', job: j, save: (now) => persist(now), toast, copy: copyText,
+    gps: () => (gpsOn() ? getFix() : null),
+    extra: () => `<div class="panel stack no-print" style="gap:10px">${gpsToggle('Tag new lines with my location')}</div>${oldNotesHTML(j)}`,
+  });
+}
+function oldNotesHTML(j) {
+  if (!j.notes.length) return '';
   const sorted = [...j.notes].sort((a, b) => String(b.time).localeCompare(String(a.time)));
   let day = '';
   const items = sorted.map((n) => {
@@ -1421,19 +1433,9 @@ function viewNotes() {
       <span class="row" style="gap:4px;flex-wrap:nowrap"><button class="ghost icon-btn" data-act="edit-note" data-id="${esc(n.id)}" aria-label="Edit note">✎</button><button class="ghost icon-btn" data-act="del-note" data-id="${esc(n.id)}" aria-label="Delete note">✕</button></span>
     </div>`;
   }).join('');
-  $main.innerHTML = `
-  <div class="stack" style="max-width:760px">
-    <div><div class="eyebrow">Field notes</div><h1>Topographical daily field notes</h1></div>
-    <div class="panel stack" style="gap:10px">
-      <div class="row" style="gap:6px">${NOTE_CHIPS.map((c) => `<button type="button" class="chip" data-act="note-chip" data-tag="${c}" aria-pressed="${ui.noteTag === c}">${c}</button>`).join('')}</div>
-      <textarea id="note-text" style="min-height:90px;font-family:var(--f-body);font-size:16px">${esc(ui.noteDraft || '')}</textarea>
-      <div class="row between"><span class="small muted">${ui.noteTag ? `Tag: <b>${esc(ui.noteTag)}</b>` : 'Tap a button above to tag the note'}</span><button class="primary" data-act="add-note">Add note</button></div>
-      ${gpsToggle('Tag new notes with my location')}
-    </div>
-    <div class="stack" style="gap:6px">${items || '<p class="muted">No notes yet. Your first one will show here with the time.</p>'}</div>
-    ${j.notes.length ? `<details class="panel no-print"><summary class="small"><b>Notes and report</b></summary>
-      <div class="row" style="margin-top:8px"><button data-act="copy-notes">Copy all notes</button><button data-act="notes-file">${inFrame ? 'Get' : 'Download'} as text</button><button data-act="pdf" data-kind="notes">Save PDF</button></div></details>` : ''}
-  </div>`;
+  return `<details class="panel no-print" id="old-notes"${document.getElementById('old-notes')?.open ? ' open' : ''}><summary><b>Earlier notes</b> <span class="small muted">${j.notes.length} from the old notes log</span></summary>
+    <div class="stack" style="gap:6px;margin-top:8px">${items}
+      <div class="row" style="margin-top:8px"><button data-act="copy-notes">Copy all notes</button><button data-act="notes-file">${inFrame ? 'Get' : 'Download'} as text</button><button data-act="pdf" data-kind="notes">Save PDF</button></div></div></details>`;
 }
 
 // ---------- control ties ----------
@@ -2209,15 +2211,6 @@ $main.addEventListener('click', async (e) => {
       reduced.forEach((r, si) => r.pipes.forEach((p) => rows.push([r.name, structureLabel(sew().structures[si].type), Number.isFinite(r.rim) ? fixed(r.rim, 3) : '', p.dir, p.size, p.material, Number.isFinite(p.mdValue) ? fixed(p.mdValue, 3) : '', Number.isFinite(p.invert) ? fixed(p.invert, 3) : '', p.to, p.notes].map(q).join(','))));
       offerFile(`${sew().name.replace(/[^\w-]+/g, '_')}.csv`, rows.join('\n'), 'text/csv'); break;
     }
-    case 'note-chip': {
-      ui.noteTag = ui.noteTag === btn.dataset.tag ? '' : btn.dataset.tag;
-      const ta = document.getElementById('note-text');
-      ui.noteDraft = ta?.value || '';
-      persist(); viewNotes();
-      const t2 = document.getElementById('note-text'); t2?.focus(); t2?.setSelectionRange(t2.value.length, t2.value.length);
-      break;
-    }
-    case 'add-note': addNote(); break;
     case 'edit-note': {
       const n = j.notes.find((x) => x.id === btn.dataset.id);
       const box = btn.closest('.note');
@@ -2286,16 +2279,6 @@ $main.addEventListener('click', async (e) => {
     case 'pts-csv': offerFile(`${j.name.replace(/[^\w-]+/g, '_')}_points.csv`, pointsToCSV(j.points, j.coordDecimals ?? 3), 'text/csv'); break;
   }
 });
-function addNote() {
-  const j = job();
-  const text = val('note-text');
-  if (!text) { toast('Type a note first'); document.getElementById('note-text')?.focus(); return; }
-  const note = { id: store.uid(), time: new Date().toISOString(), tag: ui.noteTag || '', text };
-  j.notes.push(note);
-  ui.noteDraft = ''; ui.noteTag = '';
-  if (gpsOn()) attachFix(getFix(), [note], 'Note');
-  persist(true); viewNotes(); toast('Note added');
-}
 const val = (id) => (document.getElementById(id)?.value ?? '').trim();
 
 $main.addEventListener('input', (e) => {
@@ -2343,7 +2326,6 @@ $main.addEventListener('input', (e) => {
     persist();
     renderLevelResults(); return;
   }
-  if (el.id === 'note-text') { ui.noteDraft = el.value; persist(); return; }
   if (el.id === 'ph-tag') { ui.photoTag = el.value; persist(); return; }
   if (el.id === 'ph-cap') { ui.photoCap = el.value; persist(); return; }
   if (el.id === 'cp-geo') {
@@ -2427,7 +2409,6 @@ $main.addEventListener('mousedown', (e) => { if (e.target.closest('.lv-x')) e.pr
 
 // Enter moves to the next input in the course table, like a data collector
 $main.addEventListener('keydown', (e) => {
-  if (e.target.id === 'note-text' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addNote(); return; }
   if (e.key === 'Enter' && e.target.matches('#new-job-form input[data-nj]')) {
     // New job form: Enter steps through the boxes; Start job from the last one
     e.preventDefault();

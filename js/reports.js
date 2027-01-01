@@ -14,7 +14,7 @@ import { formatStation as curveStation, curveOutline } from './curves.js';
 import { describe, statusLabel, heldText, monGeo, monPhotos, geoRefFor, calcOffset, offsetText } from './monuments.js';
 import { findPoint } from './files.js';
 import { offsetTag, alongTag } from './offset.js';
-import { LAYOUT_HEAD, rowUsed, layoutTotals, hoursText, photosOn, longDay } from './layout.js';
+import { SHEETS, rowUsed, usedSetups, hoursText, photosOn, longDay } from './layout.js';
 
 const has = (v) => v != null && String(v).trim() !== '';
 const unit = (j) => (j.units === 'm' ? 'm' : 'ft');
@@ -343,33 +343,37 @@ export function notesReport(j, entries, { date = new Date() } = {}) {
   return { title: 'Topographical daily field notes', sub: sub(j, today(date)), footer: 'Topographical daily field notes', blocks };
 }
 
-/** One day of layout: who and how, what was staked, totals, problems and what's left. */
-export function layoutReport(j, page, { narrow = false } = {}) {
+/** One day of layout or topo: who and how, the work, totals, problems and what's left. */
+export function layoutReport(j, page, { narrow = false, sheet = SHEETS.layout } = {}) {
   const head = [['On site', has(page.start) || has(page.finish) ? `${page.start || '____'} to ${page.finish || '____'}${hoursText(page) ? ` (${hoursText(page)})` : ''}` : ''],
-    ...LAYOUT_HEAD.map(([k, label]) => [label === 'Instr.' ? 'Instrument' : label, page[k]])];
+    ...sheet.head.map(([k, label]) => [label === 'Instr.' ? 'Instrument' : label, page[k]])];
   // Written lines wrap in full; the ones left empty print as lines to write on
   const blank = head.filter(([, v]) => !has(v)).map(([k]) => [k, '']);
   const blocks = head.filter(([, v]) => has(v)).map(([k, v]) => ({ type: 'text', text: `${k}: ${String(v).trim()}` }));
   if (blank.length) blocks.push({ type: 'fields', items: blank });
   blocks.push({ type: 'space' });
+  const setups = usedSetups(page);
+  if (setups.length) blocks.push({ type: 'table', title: 'Setup residuals', cols: [{ h: 'Setup', wrap: true }, { h: 'Horiz.', align: 'r' }, { h: 'Elev.', align: 'r' }],
+    rows: setups.map((s) => ({ cells: [s.on, s.h, s.v].map((x) => String(x || '').trim()) })) }, { type: 'space' });
   const rows = page.rows.filter(rowUsed);
+  const note = (r) => [String(r.where || '').trim(), r.geo ? `Location: ${geoText(r.geo, unit(j))}` : ''].filter(Boolean).join('\n');
   const work = (r) => [r.time || '', r.what || '', r.qty || ''].map((s) => String(s).trim());
-  blocks.push(rows.length ? { type: 'table', title: 'Laid out', ...(narrow ? {
-    cols: [{ h: 'Time' }, { h: 'Work', wrap: true }, { h: 'Qty', align: 'r' }],
-    rows: rows.flatMap((r) => [{ cells: work(r), bold: true }, ...(has(r.where) ? [{ note: String(r.where).trim() }] : [])]),
+  blocks.push(rows.length ? { type: 'table', title: sheet.work, ...(narrow ? {
+    cols: [{ h: 'Time' }, { h: 'Work', wrap: true }, { h: sheet.qty, ...(sheet.id === 'topo' ? { wrap: true } : { align: 'r' }) }],
+    rows: rows.flatMap((r) => [{ cells: work(r), bold: true }, ...(note(r) ? [{ note: note(r) }] : [])]),
   } : {
-    cols: [{ h: 'Time' }, { h: 'Work', wrap: true }, { h: 'Qty', align: 'r' }, { h: 'Where, offset, marks', wrap: true }],
-    rows: rows.map((r) => ({ cells: [...work(r), String(r.where || '').trim()] })),
+    cols: [{ h: 'Time' }, { h: 'Work', wrap: true }, { h: sheet.qty, ...(sheet.id === 'topo' ? { wrap: true } : { align: 'r' }) }, { h: sheet.where, wrap: true }],
+    rows: rows.map((r) => ({ cells: [...work(r), note(r)] })),
   }) } : { type: 'text', text: 'Nothing written for this day yet.', gray: 0.4 });
-  const total = layoutTotals(page), n = photosOn(j, page.date);
+  const total = sheet.totals(page), n = photosOn(j, page.date);
   if (total) blocks.push({ type: 'space' }, { type: 'text', text: `Total: ${total}`, bold: true });
   if (n) blocks.push({ type: 'text', text: `Site photos that day: ${n}` });
-  for (const [k, title] of [['problems', 'Problems'], ['left', 'Left to do']]) {
+  for (const [k, title] of [['problems', 'Problems'], ['left', sheet.left], ['notes', 'Additional notes']]) {
     if (!has(page[k])) continue;
     blocks.push({ type: 'heading', text: title }, ...String(page[k]).trim().split('\n').map((text) => ({ type: 'text', text })));
   }
   blocks.push({ type: 'notes', min: 3, fill: true });
-  return { title: 'Daily field notes (construction layout)', sub: sub(j, longDay(page.date)), footer: `Construction layout ${page.date}`, blocks };
+  return { title: sheet.title, sub: sub(j, longDay(page.date)), footer: `${sheet.foot} ${page.date}`, blocks };
 }
 
 /** Photo log: every site photo with when it was taken and its lat/long. Oldest first. */
