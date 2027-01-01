@@ -18,17 +18,21 @@ showNetwork();
 
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   navigator.serviceWorker.register('sw.js').then((reg) => {
-    let baseline = null;
     let lastCheck = 0;
-    signature().then((s) => { baseline = s; });
+    // What this page is running: what the worker handed it, which on a slow or
+    // missing signal is the saved copy and not the newest. Without a worker
+    // (the first visit) it came straight from the server.
+    const running = servedCopy().then((s) => s || signature());
 
     const check = async () => {
       if (document.hidden || !navigator.onLine || Date.now() - lastCheck < CHECK_EVERY_MS) return;
       lastCheck = Date.now();
       reg.update().catch(() => {});
-      const now = await signature();
-      if (baseline && now && now !== baseline) showUpdate();
+      const now = await signature(), mine = await running;
+      if (!now) lastCheck = 0; // couldn't ask, so ask again at the next chance
+      else if (mine && now !== mine) showUpdate();
     };
+    check();
     document.addEventListener('visibilitychange', check);
     addEventListener('online', check);
     setInterval(check, CHECK_EVERY_MS);
@@ -42,12 +46,24 @@ async function signature() {
     const parts = await Promise.all(WATCH.map(async (path) => {
       const res = await fetch(path, { method: 'HEAD', cache: 'no-store' });
       if (!res.ok) throw new Error(res.status);
-      return `${res.headers.get('etag') || ''}|${res.headers.get('last-modified') || ''}|${res.headers.get('content-length') || ''}`;
+      return res.headers.get('last-modified') || '';
     }));
     return parts.join(';');
   } catch {
     return null;
   }
+}
+
+// The same fingerprint for the copy this page was given, or null if the worker can't say.
+function servedCopy() {
+  const sw = navigator.serviceWorker.controller;
+  if (!sw) return Promise.resolve(null);
+  return new Promise((done) => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = (e) => done(e.data?.page && e.data?.app ? `${e.data.page};${e.data.app}` : null);
+    setTimeout(() => done(null), 3000);
+    sw.postMessage('served', [ch.port2]);
+  });
 }
 
 function showUpdate() {

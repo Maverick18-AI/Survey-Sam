@@ -40,3 +40,12 @@ test('index.html loads the offline module and the files it links are precached',
   const local = [...html.matchAll(/(?:src|href)="([^"#:]+)"/g)].map((m) => m[1]);
   for (const f of local) assert.ok(assets.includes(f), `index.html links ${f}, which sw.js doesn't precache`);
 });
+
+// An update must be offered even when a slow signal opened the saved copy: js/offline.js
+// compares what the worker handed the page, not what the server had when the page opened.
+test('the page asks the worker which copy it is running, and the worker answers', () => {
+  const page = readFileSync(new URL('js/offline.js', root), 'utf8');
+  assert.match(page, /postMessage\('served'/);
+  assert.match(sw, /event\.data === 'served'/);
+  assert.match(sw, /remember\(event, url, res\)/);
+});

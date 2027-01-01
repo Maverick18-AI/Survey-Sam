@@ -133,10 +133,24 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   if (url.origin === self.location.origin) {
-    event.respondWith(networkFirst(req, url));
+    event.respondWith(networkFirst(req, url).then((res) => { remember(event, url, res); return res; }));
   } else if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
     event.respondWith(fonts(req));
   }
+});
+
+// Which deploy each open page actually got, so js/offline.js can tell when a slow
+// connection left it running the saved copy and offer the new one.
+const served = new Map(); // client id -> { page, app }: the Last-Modified of each
+function remember(event, url, res) {
+  const what = event.request.mode === 'navigate' ? 'page' : url.pathname.endsWith('/js/app.js') && event.request.method === 'GET' ? 'app' : '';
+  const id = event.resultingClientId || event.clientId;
+  if (!what || !id) return;
+  if (served.size > 20) served.delete(served.keys().next().value);
+  served.set(id, { ...served.get(id), [what]: res.headers.get('last-modified') });
+}
+self.addEventListener('message', (event) => {
+  if (event.data === 'served') event.ports[0]?.postMessage(served.get(event.source?.id) || null);
 });
 
 async function networkFirst(req, url) {
