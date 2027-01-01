@@ -6,9 +6,6 @@ import { geoText } from './geo.js';
 
 const has = (v) => v != null && String(v).trim() !== '';
 
-/** Quick-entry labels offered as one-tap buttons in field notes. */
-export const NOTE_CHIPS = ['Weather', 'Crew', 'Instrument', 'Found', 'Set', 'Benchmark', 'Backsight', 'Issue'];
-
 /** Field notes as plain text, grouped by day, oldest first. */
 export function notesToText(entries, title = 'FIELD NOTES', units = 'm') {
   const sorted = [...entries].sort((a, b) => String(a.time).localeCompare(String(b.time)));
