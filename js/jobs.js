@@ -8,6 +8,7 @@ const PARTS = [
   ['levels', 'level run', 'level runs'],
   ['sewers', 'sewer sheet', 'sewer sheets'],
   ['points', 'point', 'points'],
+  ['layouts', 'layout day', 'layout days'],
   ['notes', 'note', 'notes'],
   ['ties', 'control point', 'control points'],
   ['monuments', 'monument', 'monuments'],
